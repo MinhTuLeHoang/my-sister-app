@@ -20,7 +20,7 @@ object FeatureCatalog {
         FeatureItem(
             id = ID_BILL_SPLIT,
             title = "Chia tiền nhóm",
-            subtitle = "Hóa đơn, % & tài trợ",
+            subtitle = "Hóa đơn, hệ số & tài trợ",
             iconRes = R.drawable.ic_wallet,
             iconBgColorRes = R.color.tile_rose_bg,
             iconTintColorRes = R.color.tile_rose_fg

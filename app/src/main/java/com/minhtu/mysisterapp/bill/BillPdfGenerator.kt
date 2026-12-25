@@ -93,8 +93,13 @@ object BillPdfGenerator {
                 color = 0xE6FFFFFF.toInt()
                 textSize = 11.5f
             }
+            val ruleDisplayLabel = if (calc.isAllWeightsEqual) {
+                "Chia đều"
+            } else {
+                "Theo hệ số"
+            }
             val metaText = "Ngày: ${BillSplitCalculator.formatDate(bill.dateMillis)}   •   " +
-                "Quy tắc: ${bill.rule.label}   •   ${bill.members.size} thành viên"
+                "Quy tắc: $ruleDisplayLabel   •   ${bill.members.size} thành viên"
             canvas.drawText(metaText, headerRect.left + 20f, headerRect.top + 78f, metaPaint)
 
             var y = headerRect.bottom + 18f
@@ -137,8 +142,8 @@ object BillPdfGenerator {
             drawKpiCard(
                 canvas,
                 RectF(MARGIN + cardW + gap, y, MARGIN + cardW * 2 + gap, y + cardH),
-                "ĐÃ TÀI TRỢ",
-                BillSplitCalculator.formatCurrency(calc.totalSponsored),
+                "TÀI TRỢ / CỐ ĐỊNH",
+                BillSplitCalculator.formatCurrency(calc.totalSponsored + calc.totalFixed),
                 COLOR_SPONSOR_BG,
                 COLOR_SPONSOR_TEXT
             )
@@ -226,12 +231,25 @@ object BillPdfGenerator {
 
                 canvas.drawText("${index + 1}", colStt, y + 19f, cellMutedPaint)
                 canvas.drawText(ellipsize(share.member.name, cellPaint, 165f), colName, y + 19f, cellPaint)
-                val noteColor = if (share.member.isSponsor) COLOR_SPONSOR_TEXT else COLOR_TEXT_SECONDARY
+                val noteColor = when {
+                    share.member.isSponsor -> COLOR_SPONSOR_TEXT
+                    share.member.isFixed -> COLOR_SECONDARY
+                    else -> COLOR_TEXT_SECONDARY
+                }
                 cellMutedPaint.color = noteColor
-                canvas.drawText(ellipsize(share.note, cellMutedPaint, 185f), colRule, y + 19f, cellMutedPaint)
+                val displayNote = if (share.note.isNotBlank()) {
+                    "${share.roleLabel} • ${share.note}"
+                } else {
+                    share.roleLabel
+                }
+                canvas.drawText(ellipsize(displayNote, cellMutedPaint, 185f), colRule, y + 19f, cellMutedPaint)
                 cellMutedPaint.color = COLOR_TEXT_SECONDARY
 
-                cellBoldRight.color = if (share.member.isSponsor) COLOR_SPONSOR_TEXT else COLOR_PRIMARY
+                cellBoldRight.color = when {
+                    share.member.isSponsor -> COLOR_SPONSOR_TEXT
+                    share.member.isFixed -> COLOR_SECONDARY
+                    else -> COLOR_PRIMARY
+                }
                 canvas.drawText(
                     BillSplitCalculator.formatCurrency(share.amountToPay),
                     colAmountRight,

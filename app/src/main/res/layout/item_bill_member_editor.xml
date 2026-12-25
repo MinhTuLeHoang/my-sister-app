@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="8dp"
@@ -26,94 +27,140 @@
             android:paddingEnd="10dp"
             android:textSize="14sp" />
 
-        <com.google.android.material.switchmaterial.SwitchMaterial
-            android:id="@+id/swSponsor"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="Tài trợ"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
         <ImageButton
             android:id="@+id/btnRemoveMember"
             android:layout_width="32dp"
             android:layout_height="32dp"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="6dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Xóa thành viên"
             android:padding="6dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
+    <!-- Mode Toggle: Trọng số (Hệ số) vs Trả cố định -->
     <LinearLayout
-        android:id="@+id/llSponsorRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
+        android:orientation="horizontal">
 
-        <TextView
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/toggleMemberMode"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Số tiền tài trợ (đ):"
-            android:textColor="@color/status_warn"
-            android:textSize="12.5sp"
-            android:textStyle="bold" />
+            app:checkedButton="@id/btnModeWeight"
+            app:selectionRequired="true"
+            app:singleSelection="true">
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnModeWeight"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="Hệ số"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnModeFixed"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="Cố định"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <!-- Weight Stepper -->
+        <LinearLayout
+            android:id="@+id/llWeightControls"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWeightMinus"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="−"
+                android:textSize="16sp"
+                app:cornerRadius="10dp" />
+
+            <EditText
+                android:id="@+id/etMemberWeight"
+                android:layout_width="48dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="@android:color/white"
+                android:gravity="center"
+                android:inputType="numberDecimal"
+                android:maxLines="1"
+                android:text="1"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWeightPlus"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="+"
+                android:textSize="16sp"
+                app:cornerRadius="10dp" />
+        </LinearLayout>
+
+        <!-- Fixed Amount Input -->
         <EditText
-            android:id="@+id/etSponsorAmount"
+            android:id="@+id/etFixedAmount"
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:background="@android:color/white"
-            android:hint="0"
+            android:hint="Số tiền (đ)"
             android:inputType="number"
             android:maxLines="1"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
-            android:textSize="13.5sp" />
+            android:textSize="13.5sp"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/llPercentRow"
+    <EditText
+        android:id="@+id/etMemberNote"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Tỷ lệ chia (%):"
-            android:textColor="@color/brand_primary_dark"
-            android:textSize="12.5sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etMemberPercent"
-            android:layout_width="110dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@android:color/white"
-            android:hint="0"
-            android:inputType="numberDecimal"
-            android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:textSize="13.5sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:text="% phần còn lại"
-            android:textColor="@color/text_hint"
-            android:textSize="12sp" />
-    </LinearLayout>
+        android:layout_height="34dp"
+        android:layout_marginTop="6dp"
+        android:background="@android:color/white"
+        android:hint="Ghi chú (vd: dắt bạn, đến trễ chỉ uống nước…)"
+        android:inputType="textCapSentences"
+        android:maxLines="1"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:textSize="12.5sp" />
 </LinearLayout>
