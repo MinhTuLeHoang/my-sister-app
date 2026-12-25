@@ -90,7 +90,12 @@ class SettingsActivity : AppCompatActivity() {
         val inflater = LayoutInflater.from(this)
         val density = resources.displayMetrics.density
 
-        AppTheme.entries.forEach { option ->
+        val themes = AppTheme.entries
+        val columnCount = 2
+        val totalRows = (themes.size + columnCount - 1) / columnCount
+        val halfGapPx = (5f * density + 0.5f).toInt()
+
+        themes.forEachIndexed { index, option ->
             val cardView = inflater.inflate(R.layout.item_theme_option, gridThemeOptions, false)
             val card = cardView.findViewById<MaterialCardView>(R.id.cardThemeOption)
             val previewCanvas = cardView.findViewById<FrameLayout>(R.id.themePreviewCanvas)
@@ -126,10 +131,18 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
+            val row = index / columnCount
+            val col = index % columnCount
             val params = GridLayout.LayoutParams().apply {
                 width = 0
                 height = GridLayout.LayoutParams.WRAP_CONTENT
                 columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(
+                    if (col == 0) 0 else halfGapPx,
+                    if (row == 0) 0 else halfGapPx,
+                    if (col == columnCount - 1) 0 else halfGapPx,
+                    if (row == totalRows - 1) 0 else halfGapPx
+                )
             }
             gridThemeOptions.addView(cardView, params)
         }
