@@ -55,7 +55,12 @@ class BillListAdapter(
             val sponsorText = if (sponsorCount > 0) " • $sponsorCount tài trợ" else ""
             tvMeta.text = "${BillSplitCalculator.formatDate(bill.dateMillis)} • ${bill.members.size} người$sponsorText"
             tvAmount.text = BillSplitCalculator.formatCurrency(bill.totalAmount)
-            tvRule.text = bill.rule.label
+            val weightMembers = bill.members.filter { !it.isSponsor && !it.isFixed }
+            val allEqual = weightMembers.size <= 1 || run {
+                val firstW = weightMembers.first().weight
+                weightMembers.all { kotlin.math.abs(it.weight - firstW) < 0.001 }
+            }
+            tvRule.text = if (allEqual) "Chia đều" else "Theo hệ số"
             tvTags.text = if (bill.tags.isNotEmpty()) {
                 bill.tags.joinToString(" ") { "#$it" }
             } else {

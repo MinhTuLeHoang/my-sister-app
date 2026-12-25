@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -27,7 +28,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import com.minhtu.mysisterapp.R
 import com.minhtu.mysisterapp.theme.AppTheme
@@ -41,6 +41,7 @@ class BillEditorActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_BILL_ID = "extra_bill_id"
+        private const val MAX_PICK_IMAGES = 10
         private val SUGGESTED_TAGS = listOf("Ăn uống", "Cafe", "Du lịch", "Mua sắm", "Tiệc", "Khác")
     }
 
@@ -53,8 +54,9 @@ class BillEditorActivity : AppCompatActivity() {
     private lateinit var etCustomTag: EditText
     private lateinit var hsvPhotos: HorizontalScrollView
     private lateinit var llPhotosContainer: LinearLayout
-    private lateinit var toggleRule: MaterialButtonToggleGroup
-    private lateinit var btnEqualizePercent: MaterialButton
+    private lateinit var btnResetWeights: MaterialButton
+    private lateinit var tvNoSponsors: TextView
+    private lateinit var llSponsorsContainer: LinearLayout
     private lateinit var llMembersContainer: LinearLayout
     private lateinit var tvSummaryHeader: TextView
     private lateinit var tvValidationError: TextView
@@ -64,9 +66,10 @@ class BillEditorActivity : AppCompatActivity() {
     private var billId: String = UUID.randomUUID().toString()
     private var isEditingExisting: Boolean = false
     private var selectedDateMillis: Long = System.currentTimeMillis()
-    private var currentRule: SplitRule = SplitRule.EVEN
+    private var currentRule: SplitRule = SplitRule.WEIGHT
 
-    private val members = mutableListOf<BillMember>()
+    private val sponsors = mutableListOf<BillMember>()
+    private val splitMembers = mutableListOf<BillMember>()
     private val selectedTags = linkedSetOf<String>()
     private val allAvailableTags = linkedSetOf<String>()
     private val imagePaths = mutableListOf<String>()
@@ -74,11 +77,11 @@ class BillEditorActivity : AppCompatActivity() {
     private val originalImagePaths = mutableSetOf<String>()
     private lateinit var activeTheme: AppTheme
 
-    private val pickImageLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            handlePickedImage(uri)
+    private val pickImagesLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK_IMAGES)
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            handlePickedImages(uris)
         }
     }
 
@@ -101,7 +104,9 @@ class BillEditorActivity : AppCompatActivity() {
                 billId = existing.id
                 selectedDateMillis = existing.dateMillis
                 currentRule = existing.rule
-                members.addAll(existing.members)
+                existing.members.forEach { m ->
+                    if (m.isSponsor) sponsors.add(m) else splitMembers.add(m)
+                }
                 selectedTags.addAll(existing.tags)
                 allAvailableTags.addAll(existing.tags)
                 imagePaths.addAll(existing.imagePaths)
@@ -115,21 +120,18 @@ class BillEditorActivity : AppCompatActivity() {
             }
         }
 
-        if (members.isEmpty()) {
-            members.add(BillMember(name = "Bạn"))
-            members.add(BillMember(name = "Người 2"))
+        if (splitMembers.isEmpty() && sponsors.isEmpty()) {
+            splitMembers.add(BillMember(name = "Bạn", weight = 1.0))
+            splitMembers.add(BillMember(name = "Người 2", weight = 1.0))
         }
 
+        currentRule = SplitRule.WEIGHT
         etDate.setText(BillSplitCalculator.formatDate(selectedDateMillis))
-        toggleRule.check(
-            if (currentRule == SplitRule.PERCENT) R.id.btnRulePercent else R.id.btnRuleEven
-        )
-        btnEqualizePercent.visibility =
-            if (currentRule == SplitRule.PERCENT) View.VISIBLE else View.GONE
 
         setupListeners()
         rebuildTagChips()
         rebuildPhotos()
+        rebuildSponsors()
         rebuildMembers()
         updateCalculationPreview()
     }
@@ -143,8 +145,9 @@ class BillEditorActivity : AppCompatActivity() {
         etCustomTag = findViewById(R.id.etCustomTag)
         hsvPhotos = findViewById(R.id.hsvPhotos)
         llPhotosContainer = findViewById(R.id.llPhotosContainer)
-        toggleRule = findViewById(R.id.toggleRule)
-        btnEqualizePercent = findViewById(R.id.btnEqualizePercent)
+        btnResetWeights = findViewById(R.id.btnResetWeights)
+        tvNoSponsors = findViewById(R.id.tvNoSponsors)
+        llSponsorsContainer = findViewById(R.id.llSponsorsContainer)
         llMembersContainer = findViewById(R.id.llMembersContainer)
         tvSummaryHeader = findViewById(R.id.tvSummaryHeader)
         tvValidationError = findViewById(R.id.tvValidationError)
@@ -193,29 +196,21 @@ class BillEditorActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnPickPhoto).setOnClickListener {
-            pickImageLauncher.launch(arrayOf("image/*"))
+            pickImagesLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
         }
 
-        toggleRule.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            currentRule = if (checkedId == R.id.btnRulePercent) SplitRule.PERCENT else SplitRule.EVEN
-            btnEqualizePercent.visibility =
-                if (currentRule == SplitRule.PERCENT) View.VISIBLE else View.GONE
-            if (currentRule == SplitRule.PERCENT) {
-                val nonSponsors = members.filter { !it.isSponsor }
-                if (nonSponsors.isNotEmpty() && nonSponsors.all { it.percent == 0.0 }) {
-                    equalizePercents()
-                    return@addOnButtonCheckedListener
-                }
-            }
-            rebuildMembers()
+        btnResetWeights.setOnClickListener { resetAllWeightsToOne() }
+
+        findViewById<MaterialButton>(R.id.btnAddSponsor).setOnClickListener {
+            sponsors.add(BillMember(name = "Người tài trợ ${sponsors.size + 1}", isSponsor = true))
+            rebuildSponsors()
             updateCalculationPreview()
         }
 
-        btnEqualizePercent.setOnClickListener { equalizePercents() }
-
         findViewById<MaterialButton>(R.id.btnAddMember).setOnClickListener {
-            members.add(BillMember(name = "Người ${members.size + 1}"))
+            splitMembers.add(BillMember(name = "Người ${splitMembers.size + 1}", isSponsor = false))
             rebuildMembers()
             updateCalculationPreview()
         }
@@ -229,40 +224,67 @@ class BillEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun equalizePercents() {
-        val nonSponsors = members.filter { !it.isSponsor }
-        if (nonSponsors.isEmpty()) return
-        val base = Math.floor((100.0 / nonSponsors.size) * 10.0) / 10.0
-        val remainder = 100.0 - base * nonSponsors.size
-        var idx = 0
-        for (i in members.indices) {
-            if (!members[i].isSponsor) {
-                val extra = if (idx == nonSponsors.lastIndex) remainder else 0.0
-                val rounded = Math.round((base + extra) * 10.0) / 10.0
-                members[i] = members[i].copy(percent = rounded)
-                idx++
+    private fun resetAllWeightsToOne() {
+        for (i in splitMembers.indices) {
+            if (!splitMembers[i].isFixed) {
+                splitMembers[i] = splitMembers[i].copy(weight = 1.0)
             }
         }
         rebuildMembers()
         updateCalculationPreview()
     }
 
-    private fun handlePickedImage(uri: Uri) {
-        Toast.makeText(this, "Đang lưu bản sao ảnh vào ứng dụng…", Toast.LENGTH_SHORT).show()
+    private fun handlePickedImages(uris: List<Uri>) {
+        Toast.makeText(
+            this,
+            "Đang lưu bản sao ${uris.size} ảnh vào ứng dụng…",
+            Toast.LENGTH_SHORT
+        ).show()
+
         Thread {
-            val result = BillImageStorage.copyAndCompressImage(applicationContext, uri)
+            val savedPaths = mutableListOf<String>()
+            var lastError: String? = null
+            var failedCount = 0
+
+            uris.forEach { uri ->
+                val result = BillImageStorage.copyAndCompressImage(applicationContext, uri)
+                result.onSuccess { localPath ->
+                    savedPaths.add(localPath)
+                }.onFailure { err ->
+                    failedCount++
+                    lastError = err.message
+                }
+            }
+
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                result.onSuccess { localPath ->
-                    imagePaths.add(localPath)
-                    newlyAddedImages.add(localPath)
+                if (savedPaths.isNotEmpty()) {
+                    imagePaths.addAll(savedPaths)
+                    newlyAddedImages.addAll(savedPaths)
                     rebuildPhotos()
-                }.onFailure { err ->
-                    Toast.makeText(
-                        this,
-                        "Không thể lưu ảnh: ${err.message ?: "lỗi không xác định"}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                }
+                when {
+                    failedCount == 0 -> {
+                        Toast.makeText(
+                            this,
+                            "Đã thêm ${savedPaths.size} ảnh!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    savedPaths.isNotEmpty() -> {
+                        Toast.makeText(
+                            this,
+                            "Đã thêm ${savedPaths.size} ảnh, $failedCount ảnh lỗi (${lastError ?: "không rõ"}).",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    else -> {
+                        Toast.makeText(
+                            this,
+                            "Không thể lưu ảnh: ${lastError ?: "lỗi không xác định"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }.start()
@@ -357,75 +379,161 @@ class BillEditorActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun rebuildMembers() {
-        llMembersContainer.removeAllViews()
+    private fun rebuildSponsors() {
+        llSponsorsContainer.removeAllViews()
+        tvNoSponsors.visibility = if (sponsors.isEmpty()) View.VISIBLE else View.GONE
         val inflater = LayoutInflater.from(this)
 
-        members.forEachIndexed { index, member ->
-            val row = inflater.inflate(R.layout.item_bill_member_editor, llMembersContainer, false)
-            val etName = row.findViewById<EditText>(R.id.etMemberName)
-            val swSponsor = row.findViewById<SwitchMaterial>(R.id.swSponsor)
-            val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveMember)
-            val llSponsorRow = row.findViewById<View>(R.id.llSponsorRow)
-            val etSponsorAmount = row.findViewById<EditText>(R.id.etSponsorAmount)
-            val llPercentRow = row.findViewById<View>(R.id.llPercentRow)
-            val etMemberPercent = row.findViewById<EditText>(R.id.etMemberPercent)
+        sponsors.forEachIndexed { index, sponsor ->
+            val row = inflater.inflate(R.layout.item_bill_sponsor_editor, llSponsorsContainer, false)
+            val etName = row.findViewById<EditText>(R.id.etSponsorName)
+            val etAmount = row.findViewById<EditText>(R.id.etSponsorAmount)
+            val etNote = row.findViewById<EditText>(R.id.etSponsorNote)
+            val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveSponsor)
 
-            etName.setText(member.name)
-            swSponsor.isChecked = member.isSponsor
-            etSponsorAmount.setText(BillSplitCalculator.formatNumberInput(member.sponsorAmount))
-            etMemberPercent.setText(
-                if (member.percent > 0.0) String.format(Locale.US, "%.1f", member.percent).removeSuffix(".0") else ""
-            )
-
-            llSponsorRow.visibility = if (member.isSponsor) View.VISIBLE else View.GONE
-            llPercentRow.visibility =
-                if (!member.isSponsor && currentRule == SplitRule.PERCENT) View.VISIBLE else View.GONE
+            etName.setText(sponsor.name)
+            etAmount.setText(BillSplitCalculator.formatNumberInput(sponsor.sponsorAmount))
+            etNote.setText(sponsor.note)
 
             etName.addTextChangedListener(SimpleWatcher { text ->
-                members[index] = members[index].copy(name = text)
+                sponsors[index] = sponsors[index].copy(name = text)
                 updateCalculationPreview()
             })
 
-            swSponsor.setOnCheckedChangeListener { _, isChecked ->
-                members[index] = members[index].copy(isSponsor = isChecked)
-                llSponsorRow.visibility = if (isChecked) View.VISIBLE else View.GONE
-                llPercentRow.visibility =
-                    if (!isChecked && currentRule == SplitRule.PERCENT) View.VISIBLE else View.GONE
+            etNote.addTextChangedListener(SimpleWatcher { text ->
+                sponsors[index] = sponsors[index].copy(note = text)
                 updateCalculationPreview()
-            }
+            })
 
-            var formattingSponsor = false
-            etSponsorAmount.addTextChangedListener(object : TextWatcher {
+            var formattingAmount = false
+            etAmount.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
-                    if (formattingSponsor) return
-                    formattingSponsor = true
+                    if (formattingAmount) return
+                    formattingAmount = true
                     val amount = BillSplitCalculator.parseCurrency(s?.toString())
                     val formatted = BillSplitCalculator.formatNumberInput(amount)
                     if (formatted != s?.toString()) {
-                        etSponsorAmount.setText(formatted)
-                        etSponsorAmount.setSelection(formatted.length)
+                        etAmount.setText(formatted)
+                        etAmount.setSelection(formatted.length)
                     }
-                    formattingSponsor = false
-                    members[index] = members[index].copy(sponsorAmount = amount)
+                    formattingAmount = false
+                    sponsors[index] = sponsors[index].copy(sponsorAmount = amount)
                     updateCalculationPreview()
                 }
             })
 
-            etMemberPercent.addTextChangedListener(SimpleWatcher { text ->
-                val pct = text.replace(',', '.').toDoubleOrNull() ?: 0.0
-                members[index] = members[index].copy(percent = pct)
+            btnRemove.setOnClickListener {
+                sponsors.removeAt(index)
+                rebuildSponsors()
+                updateCalculationPreview()
+            }
+
+            llSponsorsContainer.addView(row)
+        }
+    }
+
+    private fun rebuildMembers() {
+        llMembersContainer.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+
+        splitMembers.forEachIndexed { index, member ->
+            val row = inflater.inflate(R.layout.item_bill_member_editor, llMembersContainer, false)
+            val etName = row.findViewById<EditText>(R.id.etMemberName)
+            val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveMember)
+            val toggleMode = row.findViewById<MaterialButtonToggleGroup>(R.id.toggleMemberMode)
+            val llWeightControls = row.findViewById<View>(R.id.llWeightControls)
+            val btnMinus = row.findViewById<MaterialButton>(R.id.btnWeightMinus)
+            val btnPlus = row.findViewById<MaterialButton>(R.id.btnWeightPlus)
+            val etWeight = row.findViewById<EditText>(R.id.etMemberWeight)
+            val etFixedAmount = row.findViewById<EditText>(R.id.etFixedAmount)
+            val etNote = row.findViewById<EditText>(R.id.etMemberNote)
+
+            etName.setText(member.name)
+            etWeight.setText(BillSplitCalculator.formatWeight(member.weight))
+            etFixedAmount.setText(BillSplitCalculator.formatNumberInput(member.fixedAmount))
+            etNote.setText(member.note)
+
+            fun applyModeVisibility(isFixed: Boolean) {
+                llWeightControls.visibility = if (isFixed) View.GONE else View.VISIBLE
+                etFixedAmount.visibility = if (isFixed) View.VISIBLE else View.GONE
+            }
+
+            toggleMode.check(if (member.isFixed) R.id.btnModeFixed else R.id.btnModeWeight)
+            applyModeVisibility(member.isFixed)
+
+            etName.addTextChangedListener(SimpleWatcher { text ->
+                splitMembers[index] = splitMembers[index].copy(name = text)
                 updateCalculationPreview()
             })
 
+            etNote.addTextChangedListener(SimpleWatcher { text ->
+                splitMembers[index] = splitMembers[index].copy(note = text)
+                updateCalculationPreview()
+            })
+
+            toggleMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
+                if (!isChecked) return@addOnButtonCheckedListener
+                val fixed = (checkedId == R.id.btnModeFixed)
+                splitMembers[index] = splitMembers[index].copy(isFixed = fixed)
+                applyModeVisibility(fixed)
+                updateCalculationPreview()
+            }
+
+            var updatingWeightText = false
+            btnMinus.setOnClickListener {
+                val cur = splitMembers[index].weight
+                val next = (cur - 1.0).coerceAtLeast(0.5)
+                splitMembers[index] = splitMembers[index].copy(weight = next)
+                updatingWeightText = true
+                etWeight.setText(BillSplitCalculator.formatWeight(next))
+                updatingWeightText = false
+                updateCalculationPreview()
+            }
+
+            btnPlus.setOnClickListener {
+                val cur = splitMembers[index].weight
+                val next = cur + 1.0
+                splitMembers[index] = splitMembers[index].copy(weight = next)
+                updatingWeightText = true
+                etWeight.setText(BillSplitCalculator.formatWeight(next))
+                updatingWeightText = false
+                updateCalculationPreview()
+            }
+
+            etWeight.addTextChangedListener(SimpleWatcher { text ->
+                if (updatingWeightText) return@SimpleWatcher
+                val w = text.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                splitMembers[index] = splitMembers[index].copy(weight = w)
+                updateCalculationPreview()
+            })
+
+            var formattingFixed = false
+            etFixedAmount.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    if (formattingFixed) return
+                    formattingFixed = true
+                    val amount = BillSplitCalculator.parseCurrency(s?.toString())
+                    val formatted = BillSplitCalculator.formatNumberInput(amount)
+                    if (formatted != s?.toString()) {
+                        etFixedAmount.setText(formatted)
+                        etFixedAmount.setSelection(formatted.length)
+                    }
+                    formattingFixed = false
+                    splitMembers[index] = splitMembers[index].copy(fixedAmount = amount)
+                    updateCalculationPreview()
+                }
+            })
+
             btnRemove.setOnClickListener {
-                if (members.size <= 1) {
+                if (splitMembers.size <= 1 && sponsors.isEmpty()) {
                     Toast.makeText(this, "Cần ít nhất 1 thành viên.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                members.removeAt(index)
+                splitMembers.removeAt(index)
                 rebuildMembers()
                 updateCalculationPreview()
             }
@@ -437,8 +545,22 @@ class BillEditorActivity : AppCompatActivity() {
     private fun buildCurrentBill(): BillSplitRecord {
         val title = etTitle.text?.toString()?.trim().orEmpty().ifBlank { "Hóa đơn chưa đặt tên" }
         val total = BillSplitCalculator.parseCurrency(etTotalAmount.text?.toString())
-        val cleanedMembers = members.mapIndexed { idx, m ->
-            m.copy(name = m.name.trim().ifBlank { "Người ${idx + 1}" })
+        val cleanedSponsors = sponsors.mapIndexed { idx, s ->
+            s.copy(
+                name = s.name.trim().ifBlank { "Người tài trợ ${idx + 1}" },
+                isSponsor = true,
+                isFixed = false,
+                fixedAmount = 0L,
+                note = s.note.trim()
+            )
+        }
+        val cleanedMembers = splitMembers.mapIndexed { idx, m ->
+            m.copy(
+                name = m.name.trim().ifBlank { "Người ${idx + 1}" },
+                isSponsor = false,
+                sponsorAmount = 0L,
+                note = m.note.trim()
+            )
         }
         return BillSplitRecord(
             id = billId,
@@ -446,7 +568,7 @@ class BillEditorActivity : AppCompatActivity() {
             dateMillis = selectedDateMillis,
             totalAmount = total,
             rule = currentRule,
-            members = cleanedMembers,
+            members = cleanedSponsors + cleanedMembers,
             tags = selectedTags.toList(),
             imagePaths = imagePaths.toList(),
             note = etNote.text?.toString()?.trim().orEmpty(),
@@ -458,9 +580,10 @@ class BillEditorActivity : AppCompatActivity() {
         val bill = buildCurrentBill()
         val calc = BillSplitCalculator.calculate(bill.totalAmount, bill.rule, bill.members)
 
+        val fixedPart = if (calc.totalFixed > 0L) "  •  Cố định: ${BillSplitCalculator.formatCurrency(calc.totalFixed)}" else ""
         tvSummaryHeader.text =
             "Tổng: ${BillSplitCalculator.formatCurrency(calc.totalAmount)}  •  " +
-                "Tài trợ: ${BillSplitCalculator.formatCurrency(calc.totalSponsored)}  •  " +
+                "Tài trợ: ${BillSplitCalculator.formatCurrency(calc.totalSponsored)}$fixedPart  •  " +
                 "Còn chia: ${BillSplitCalculator.formatCurrency(calc.remainingToSplit)}"
 
         if (calc.validationError != null) {
@@ -488,13 +611,22 @@ class BillEditorActivity : AppCompatActivity() {
                 textSize = 14f
                 setTextColor(ContextCompat.getColor(this@BillEditorActivity, R.color.text_primary))
             }
+            val subtitleText = if (share.note.isNotBlank()) {
+                "${share.roleLabel} • ${share.note}"
+            } else {
+                share.roleLabel
+            }
             val tvNote = TextView(this).apply {
-                text = share.note
+                text = subtitleText
                 textSize = 11.5f
                 setTextColor(
                     ContextCompat.getColor(
                         this@BillEditorActivity,
-                        if (share.member.isSponsor) R.color.status_warn else R.color.text_hint
+                        when {
+                            share.member.isSponsor -> R.color.status_warn
+                            share.member.isFixed -> R.color.brand_secondary
+                            else -> R.color.text_hint
+                        }
                     )
                 )
             }
@@ -508,7 +640,11 @@ class BillEditorActivity : AppCompatActivity() {
                 setTextColor(
                     ContextCompat.getColor(
                         this@BillEditorActivity,
-                        if (share.member.isSponsor) R.color.status_warn else R.color.brand_primary
+                        when {
+                            share.member.isSponsor -> R.color.status_warn
+                            share.member.isFixed -> R.color.brand_secondary
+                            else -> R.color.brand_primary
+                        }
                     )
                 )
             }

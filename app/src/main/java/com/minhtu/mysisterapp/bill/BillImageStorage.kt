@@ -7,12 +7,16 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
 
 /**
  * Copies user-selected images into private internal storage (`filesDir/bill_images`)
  * so the app never relies on the original gallery URI or external file permissions.
+ *
+ * Reads the source `content://` URI exactly ONCE into a local temp file before decoding
+ * bounds, bitmap, and EXIF metadata — avoiding double-stream failures on Samsung/OEM pickers.
  */
 object BillImageStorage {
 
@@ -27,39 +31,70 @@ object BillImageStorage {
     }
 
     fun copyAndCompressImage(context: Context, sourceUri: Uri): Result<String> = runCatching {
+        val tempFile = File.createTempFile("bill_src_", ".tmp", context.cacheDir)
+        try {
+            copyUriToFile(context, sourceUri, tempFile)
+
+            // First pass: decode bounds only from local temp file
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempFile.absolutePath, boundsOpts)
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
+                throw IllegalStateException("Định dạng ảnh không được hỗ trợ hoặc tệp bị lỗi.")
+            }
+
+            val sampleSize = calculateInSampleSize(
+                boundsOpts.outWidth,
+                boundsOpts.outHeight,
+                MAX_DIMENSION_PX
+            )
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
+                ?: throw IllegalStateException("Không thể giải mã ảnh đã chọn.")
+
+            val rotated = rotateIfNeeded(tempFile, decoded)
+            val scaled = scaleDownIfNeeded(rotated, MAX_DIMENSION_PX)
+
+            val destFile = File(getImagesDir(context), "bill_${UUID.randomUUID()}.jpg")
+            FileOutputStream(destFile).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
+
+            if (scaled !== rotated) scaled.recycle()
+            if (rotated !== decoded) rotated.recycle()
+            decoded.recycle()
+
+            destFile.absolutePath
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
+    private fun copyUriToFile(context: Context, sourceUri: Uri, destFile: File) {
         val resolver = context.contentResolver
-        val destDir = getImagesDir(context)
-        val destFile = File(destDir, "bill_${UUID.randomUUID()}.jpg")
-
-        // First pass: decode bounds only to calculate safe downsampling factor
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(sourceUri)?.use { input ->
-            BitmapFactory.decodeStream(input, null, boundsOpts)
-        } ?: throw IllegalStateException("Không thể đọc ảnh đã chọn.")
-
-        val sampleSize = calculateInSampleSize(
-            boundsOpts.outWidth,
-            boundsOpts.outHeight,
-            MAX_DIMENSION_PX
-        )
-
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = resolver.openInputStream(sourceUri)?.use { input ->
-            BitmapFactory.decodeStream(input, null, decodeOpts)
-        } ?: throw IllegalStateException("Không thể giải mã ảnh.")
-
-        val rotated = rotateIfNeeded(context, sourceUri, decoded)
-        val scaled = scaleDownIfNeeded(rotated, MAX_DIMENSION_PX)
-
-        FileOutputStream(destFile).use { out ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+        val openedStream = runCatching { resolver.openInputStream(sourceUri) }.getOrNull()
+        if (openedStream != null) {
+            openedStream.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (destFile.length() > 0L) return
         }
 
-        if (scaled !== rotated) scaled.recycle()
-        if (rotated !== decoded) rotated.recycle()
-        decoded.recycle()
-
-        destFile.absolutePath
+        // Fallback: try ParcelFileDescriptor directly (helps on some OEM document/gallery providers)
+        val pfd = runCatching { resolver.openFileDescriptor(sourceUri, "r") }.getOrNull()
+            ?: throw IllegalStateException("Không thể đọc ảnh đã chọn.")
+        pfd.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+        }
+        if (destFile.length() <= 0L) {
+            throw IllegalStateException("Tệp ảnh trống hoặc không thể truy cập.")
+        }
     }
 
     fun deleteImageFile(path: String) {
@@ -94,14 +129,12 @@ object BillImageStorage {
         return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
     }
 
-    private fun rotateIfNeeded(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+    private fun rotateIfNeeded(imageFile: File, bitmap: Bitmap): Bitmap {
         val orientation = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                ExifInterface(input).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-                )
-            } ?: ExifInterface.ORIENTATION_NORMAL
+            ExifInterface(imageFile.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
         val degrees = when (orientation) {

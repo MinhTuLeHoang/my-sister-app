@@ -6,11 +6,12 @@ import java.util.UUID
 
 enum class SplitRule(val label: String) {
     EVEN("Chia đều"),
-    PERCENT("Theo %");
+    PERCENT("Theo tỷ lệ"),
+    WEIGHT("Theo hệ số");
 
     companion object {
         fun fromName(name: String?): SplitRule {
-            return entries.firstOrNull { it.name == name } ?: EVEN
+            return entries.firstOrNull { it.name == name } ?: WEIGHT
         }
     }
 }
@@ -20,6 +21,11 @@ data class BillMember(
     val name: String,
     val isSponsor: Boolean = false,
     val sponsorAmount: Long = 0L,
+    val isFixed: Boolean = false,
+    val fixedAmount: Long = 0L,
+    val weight: Double = 1.0,
+    val note: String = "",
+    // Kept only for backward compatibility when reading older saved records
     val percent: Double = 0.0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -27,6 +33,10 @@ data class BillMember(
         put("name", name)
         put("isSponsor", isSponsor)
         put("sponsorAmount", sponsorAmount)
+        put("isFixed", isFixed)
+        put("fixedAmount", fixedAmount)
+        put("weight", weight)
+        put("note", note)
         put("percent", percent)
     }
 
@@ -36,6 +46,10 @@ data class BillMember(
             name = obj.optString("name", ""),
             isSponsor = obj.optBoolean("isSponsor", false),
             sponsorAmount = obj.optLong("sponsorAmount", 0L),
+            isFixed = obj.optBoolean("isFixed", false),
+            fixedAmount = obj.optLong("fixedAmount", 0L),
+            weight = obj.optDouble("weight", 1.0).let { if (it.isNaN() || it <= 0.0) 1.0 else it },
+            note = obj.optString("note", ""),
             percent = obj.optDouble("percent", 0.0)
         )
     }
@@ -87,16 +101,18 @@ data class BillSplitRecord(
 data class MemberShareResult(
     val member: BillMember,
     val amountToPay: Long,
-    val effectivePercent: Double,
+    val roleLabel: String,
     val note: String
 )
 
 data class BillCalculationResult(
     val totalAmount: Long,
     val totalSponsored: Long,
+    val totalFixed: Long,
     val remainingToSplit: Long,
+    val totalWeight: Double,
+    val isAllWeightsEqual: Boolean,
     val shares: List<MemberShareResult>,
-    val percentSum: Double,
     val validationError: String? = null
 ) {
     val isValid: Boolean get() = validationError == null
