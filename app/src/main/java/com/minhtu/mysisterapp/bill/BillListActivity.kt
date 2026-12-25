@@ -1,0 +1,175 @@
+package com.minhtu.mysisterapp.bill
+
+import android.content.Intent
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.minhtu.mysisterapp.R
+import com.minhtu.mysisterapp.theme.AppTheme
+import com.minhtu.mysisterapp.theme.ThemeManager
+
+class BillListActivity : AppCompatActivity() {
+
+    companion object {
+        private const val TAG_ALL = "Tất cả"
+    }
+
+    private lateinit var db: BillDbHelper
+    private lateinit var adapter: BillListAdapter
+    private lateinit var rvBills: RecyclerView
+    private lateinit var emptyState: View
+    private lateinit var tvCountBadge: TextView
+    private lateinit var etSearch: EditText
+    private lateinit var btnClearSearch: ImageButton
+    private lateinit var chipGroupTags: ChipGroup
+
+    private var allBills: List<BillSplitRecord> = emptyList()
+    private var selectedTag: String = TAG_ALL
+    private lateinit var activeTheme: AppTheme
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        activeTheme = ThemeManager.applyStyle(this)
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_bill_list)
+        ThemeManager.applyWindowBackground(this, activeTheme)
+
+        db = BillDbHelper.getInstance(this)
+
+        rvBills = findViewById(R.id.rvBills)
+        emptyState = findViewById(R.id.emptyBillsState)
+        tvCountBadge = findViewById(R.id.tvCountBadge)
+        etSearch = findViewById(R.id.etSearchBill)
+        btnClearSearch = findViewById(R.id.btnClearBillSearch)
+        chipGroupTags = findViewById(R.id.chipGroupTags)
+
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
+
+        adapter = BillListAdapter(
+            onItemClick = { bill -> openEditor(bill.id) },
+            onDeleteClick = { bill -> confirmDelete(bill) }
+        )
+        rvBills.layoutManager = LinearLayoutManager(this)
+        rvBills.adapter = adapter
+
+        findViewById<ExtendedFloatingActionButton>(R.id.fabAddBill).setOnClickListener {
+            openEditor(null)
+        }
+
+        btnClearSearch.setOnClickListener {
+            etSearch.setText("")
+            etSearch.clearFocus()
+        }
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val query = s?.toString().orEmpty()
+                btnClearSearch.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+                applyFilters()
+            }
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (ThemeManager.getActiveTheme(this) != activeTheme) {
+            recreate()
+            return
+        }
+        loadBills()
+    }
+
+    private fun loadBills() {
+        allBills = db.getAllBills()
+        rebuildTagChips()
+        applyFilters()
+    }
+
+    private fun rebuildTagChips() {
+        val uniqueTags = linkedSetOf(TAG_ALL)
+        allBills.forEach { bill ->
+            bill.tags.forEach { tag ->
+                if (tag.isNotBlank()) uniqueTags.add(tag)
+            }
+        }
+
+        if (selectedTag !in uniqueTags) {
+            selectedTag = TAG_ALL
+        }
+
+        chipGroupTags.setOnCheckedStateChangeListener(null)
+        chipGroupTags.removeAllViews()
+
+        uniqueTags.forEach { tag ->
+            val chip = Chip(this).apply {
+                text = tag
+                isCheckable = true
+                isChecked = (tag == selectedTag)
+                id = View.generateViewId()
+            }
+            chipGroupTags.addView(chip)
+        }
+
+        chipGroupTags.setOnCheckedStateChangeListener { group, checkedIds ->
+            val checkedId = checkedIds.firstOrNull()
+            val chip = checkedId?.let { group.findViewById<Chip>(it) }
+            selectedTag = chip?.text?.toString() ?: TAG_ALL
+            applyFilters()
+        }
+    }
+
+    private fun applyFilters() {
+        val normalizedQuery = BillSplitCalculator.normalizeSearch(etSearch.text?.toString().orEmpty().trim())
+
+        val filtered = allBills.filter { bill ->
+            val matchesTag = selectedTag == TAG_ALL || bill.tags.any { it.equals(selectedTag, ignoreCase = true) }
+            if (!matchesTag) return@filter false
+            if (normalizedQuery.isEmpty()) return@filter true
+
+            val titleMatch = BillSplitCalculator.normalizeSearch(bill.title).contains(normalizedQuery)
+            val noteMatch = BillSplitCalculator.normalizeSearch(bill.note).contains(normalizedQuery)
+            val tagMatch = bill.tags.any { BillSplitCalculator.normalizeSearch(it).contains(normalizedQuery) }
+            val memberMatch = bill.members.any { BillSplitCalculator.normalizeSearch(it.name).contains(normalizedQuery) }
+            titleMatch || noteMatch || tagMatch || memberMatch
+        }
+
+        adapter.submit(filtered)
+        tvCountBadge.text = "${filtered.size} hóa đơn"
+        emptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        rvBills.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun openEditor(billId: String?) {
+        val intent = Intent(this, BillEditorActivity::class.java).apply {
+            if (billId != null) {
+                putExtra(BillEditorActivity.EXTRA_BILL_ID, billId)
+            }
+        }
+        startActivity(intent)
+    }
+
+    private fun confirmDelete(bill: BillSplitRecord) {
+        AlertDialog.Builder(this)
+            .setTitle("Xóa cuộc chia tiền?")
+            .setMessage("Bạn có chắc muốn xóa \"${bill.title}\"? Ảnh đính kèm lưu trong ứng dụng cũng sẽ được xóa.")
+            .setNegativeButton("Hủy", null)
+            .setPositiveButton("Xóa") { _, _ ->
+                BillImageStorage.deleteImageFiles(bill.imagePaths)
+                db.deleteBill(bill.id)
+                loadBills()
+            }
+            .show()
+    }
+}

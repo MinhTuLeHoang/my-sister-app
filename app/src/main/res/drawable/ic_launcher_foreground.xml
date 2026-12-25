@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Heart emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,75 C54,75 31,61.2 31,45.5 C31,38.4 36.6,33 43.3,33 C47.6,33 51.4,35.2 54,38.8 C56.6,35.2 60.4,33 64.7,33 C71.4,33 77,38.4 77,45.5 C77,61.2 54,75 54,75 Z" />
+    <!-- Inner subtle heart cutout / ribbon -->
+    <path
+        android:fillColor="#FCEBF1"
+        android:fillAlpha="0.9"
+        android:pathData="M54,48 L56.1,53.4 L61.5,55.5 L56.1,57.6 L54,63 L51.9,57.6 L46.5,55.5 L51.9,53.4 Z" />
+    <!-- Top sparkle accent -->
+    <path
+        android:fillColor="#FFF6D6"
+        android:pathData="M73,25 L74.4,28.8 L78.2,30.2 L74.4,31.6 L73,35.4 L71.6,31.6 L67.8,30.2 L71.6,28.8 Z" />
+</vector>
