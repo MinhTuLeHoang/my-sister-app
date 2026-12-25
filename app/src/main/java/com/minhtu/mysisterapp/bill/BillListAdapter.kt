@@ -1,0 +1,85 @@
+package com.minhtu.mysisterapp.bill
+
+import android.graphics.BitmapFactory
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.minhtu.mysisterapp.R
+import java.io.File
+
+class BillListAdapter(
+    private val onItemClick: (BillSplitRecord) -> Unit,
+    private val onDeleteClick: (BillSplitRecord) -> Unit
+) : RecyclerView.Adapter<BillListAdapter.BillViewHolder>() {
+
+    private var items: List<BillSplitRecord> = emptyList()
+
+    fun submit(newItems: List<BillSplitRecord>) {
+        items = newItems
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BillViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_bill_record, parent, false)
+        return BillViewHolder(view)
+    }
+
+    override fun onBindViewHolder(holder: BillViewHolder, position: Int) {
+        holder.bind(items[position], onItemClick, onDeleteClick)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    class BillViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val card: View = itemView.findViewById(R.id.cardBillItem)
+        private val ivThumb: ImageView = itemView.findViewById(R.id.ivBillThumb)
+        private val tvTitle: TextView = itemView.findViewById(R.id.tvBillTitle)
+        private val tvMeta: TextView = itemView.findViewById(R.id.tvBillMeta)
+        private val tvAmount: TextView = itemView.findViewById(R.id.tvBillAmount)
+        private val tvRule: TextView = itemView.findViewById(R.id.tvBillRule)
+        private val tvTags: TextView = itemView.findViewById(R.id.tvBillTags)
+        private val btnDelete: ImageButton = itemView.findViewById(R.id.btnDeleteBill)
+
+        fun bind(
+            bill: BillSplitRecord,
+            onItemClick: (BillSplitRecord) -> Unit,
+            onDeleteClick: (BillSplitRecord) -> Unit
+        ) {
+            tvTitle.text = bill.title
+            val sponsorCount = bill.members.count { it.isSponsor }
+            val sponsorText = if (sponsorCount > 0) " • $sponsorCount tài trợ" else ""
+            tvMeta.text = "${BillSplitCalculator.formatDate(bill.dateMillis)} • ${bill.members.size} người$sponsorText"
+            tvAmount.text = BillSplitCalculator.formatCurrency(bill.totalAmount)
+            tvRule.text = bill.rule.label
+            tvTags.text = if (bill.tags.isNotEmpty()) {
+                bill.tags.joinToString(" ") { "#$it" }
+            } else {
+                ""
+            }
+
+            val firstExistingImg = bill.imagePaths.firstOrNull { File(it).exists() }
+            if (firstExistingImg != null) {
+                val bmp = runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    BitmapFactory.decodeFile(firstExistingImg, opts)
+                }.getOrNull()
+                if (bmp != null) {
+                    ivThumb.setImageBitmap(bmp)
+                    ivThumb.visibility = View.VISIBLE
+                } else {
+                    ivThumb.visibility = View.GONE
+                }
+            } else {
+                ivThumb.visibility = View.GONE
+            }
+
+            card.setOnClickListener { onItemClick(bill) }
+            btnDelete.setOnClickListener { onDeleteClick(bill) }
+        }
+    }
+}

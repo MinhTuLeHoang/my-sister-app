@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MySisterApp" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/brand_primary_soft</item>
+        <item name="colorOnPrimaryContainer">@color/brand_primary_dark</item>
+        <item name="colorSecondary">@color/brand_secondary</item>
+        <item name="android:windowBackground">@color/surface_background</item>
+        <item name="android:statusBarColor">@color/surface_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/surface_background</item>
+    </style>
+
+    <!-- Cánh hoa hồng (mặc định) -->
+    <style name="Theme.MySisterApp.BlushPetal" parent="Theme.MySisterApp">
+        <item name="colorPrimary">#CF6287</item>
+        <item name="colorPrimaryContainer">#FDF0F4</item>
+        <item name="colorOnPrimaryContainer">#B24B6E</item>
+        <item name="colorSecondary">#9A5FB5</item>
+        <item name="android:windowBackground">#FDF6F8</item>
+        <item name="android:statusBarColor">#FDF6F8</item>
+        <item name="android:navigationBarColor">#FDF6F8</item>
+    </style>
+
+    <!-- Sương tím -->
+    <style name="Theme.MySisterApp.LavenderMist" parent="Theme.MySisterApp">
+        <item name="colorPrimary">#5D6CE0</item>
+        <item name="colorPrimaryContainer">#EEF0FF</item>
+        <item name="colorOnPrimaryContainer">#4A58C8</item>
+        <item name="colorSecondary">#8266DC</item>
+        <item name="android:windowBackground">#F6F5FA</item>
+        <item name="android:statusBarColor">#F6F5FA</item>
+        <item name="android:navigationBarColor">#F6F5FA</item>
+    </style>
+
+    <!-- Trà sữa ấm -->
+    <style name="Theme.MySisterApp.WarmMocha" parent="Theme.MySisterApp">
+        <item name="colorPrimary">#8F6448</item>
+        <item name="colorPrimaryContainer">#F6EFEA</item>
+        <item name="colorOnPrimaryContainer">#744F37</item>
+        <item name="colorSecondary">#946375</item>
+        <item name="android:windowBackground">#F8F4F0</item>
+        <item name="android:statusBarColor">#F8F4F0</item>
+        <item name="android:navigationBarColor">#F8F4F0</item>
+    </style>
+
+    <!-- Tối giản thanh lịch -->
+    <style name="Theme.MySisterApp.EditorialSlate" parent="Theme.MySisterApp">
+        <item name="colorPrimary">#485E82</item>
+        <item name="colorPrimaryContainer">#EEF2F8</item>
+        <item name="colorOnPrimaryContainer">#374A69</item>
+        <item name="colorSecondary">#6267B3</item>
+        <item name="android:windowBackground">#F7F8FA</item>
+        <item name="android:statusBarColor">#F7F8FA</item>
+        <item name="android:navigationBarColor">#F7F8FA</item>
+    </style>
+</resources>

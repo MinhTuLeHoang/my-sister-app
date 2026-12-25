@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#C94F7C</color>
+    <color name="brand_primary_dark">#A33961</color>
+    <color name="brand_primary_soft">#FCEBF1</color>
+    <color name="brand_secondary">#7D63D9</color>
+    <color name="brand_secondary_soft">#F1ECFC</color>
+
+    <color name="surface_background">#FAF5F7</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="surface_search">#F3EBEF</color>
+    <color name="surface_skeleton">#F2EBF0</color>
+    <color name="border_subtle">#EAE0E5</color>
+
+    <color name="text_primary">#241921</color>
+    <color name="text_secondary">#6D5D67</color>
+    <color name="text_hint">#9A8993</color>
+
+    <color name="status_ok">#1F8A5B</color>
+    <color name="status_ok_soft">#E6F6EE</color>
+    <color name="status_warn">#B4690E</color>
+    <color name="status_warn_soft">#FEF3E2</color>
+
+    <!-- Pastel accent tints for feature tiles -->
+    <color name="tile_rose_bg">#FDECF2</color>
+    <color name="tile_rose_fg">#C94F7C</color>
+    <color name="tile_lavender_bg">#F1ECFC</color>
+    <color name="tile_lavender_fg">#7158C9</color>
+    <color name="tile_peach_bg">#FEF0E7</color>
+    <color name="tile_peach_fg">#D16B38</color>
+    <color name="tile_mint_bg">#E7F6F0</color>
+    <color name="tile_mint_fg">#268663</color>
+    <color name="tile_sky_bg">#E9F2FE</color>
+    <color name="tile_sky_fg">#3A73C4</color>
+    <color name="tile_amber_bg">#FDF5E2</color>
+    <color name="tile_amber_fg">#B7801E</color>
+
+    <color name="ic_launcher_bg">#C94F7C</color>
+</resources>
