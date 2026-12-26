@@ -25,13 +25,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
 import com.minhtu.mysisterapp.R
 import com.minhtu.mysisterapp.theme.AppTheme
 import com.minhtu.mysisterapp.theme.ThemeManager
+import com.minhtu.mysisterapp.ui.design.DesignSystem
+import com.minhtu.mysisterapp.ui.design.DsInputField
+import com.minhtu.mysisterapp.ui.design.DsSegmentedToggle
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
@@ -153,6 +154,13 @@ class BillEditorActivity : AppCompatActivity() {
         tvValidationError = findViewById(R.id.tvValidationError)
         llSummaryBreakdown = findViewById(R.id.llSummaryBreakdown)
         btnDeleteEditorBill = findViewById(R.id.btnDeleteEditorBill)
+
+        // Apply active theme tokens consistently via DesignSystem
+        DesignSystem.styleTonalButton(findViewById(R.id.btnAddTag), activeTheme)
+        DesignSystem.styleTonalButton(findViewById(R.id.btnPickPhoto), activeTheme)
+        DesignSystem.styleTonalButton(findViewById(R.id.btnAddSponsor), activeTheme)
+        DesignSystem.styleTonalButton(findViewById(R.id.btnAddMember), activeTheme)
+        DesignSystem.styleOutlinedButton(findViewById(R.id.btnGeneratePdf), activeTheme)
     }
 
     private fun setupListeners() {
@@ -293,13 +301,13 @@ class BillEditorActivity : AppCompatActivity() {
     private fun rebuildTagChips() {
         chipGroupTags.removeAllViews()
         allAvailableTags.forEach { tag ->
-            val chip = Chip(this).apply {
-                text = tag
-                isCheckable = true
+            val chip = DesignSystem.createTagChip(
+                context = this,
+                label = tag,
+                theme = activeTheme,
                 isChecked = tag in selectedTags
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) selectedTags.add(tag) else selectedTags.remove(tag)
-                }
+            ) { checked ->
+                if (checked) selectedTags.add(tag) else selectedTags.remove(tag)
             }
             chipGroupTags.addView(chip)
         }
@@ -386,10 +394,15 @@ class BillEditorActivity : AppCompatActivity() {
 
         sponsors.forEachIndexed { index, sponsor ->
             val row = inflater.inflate(R.layout.item_bill_sponsor_editor, llSponsorsContainer, false)
-            val etName = row.findViewById<EditText>(R.id.etSponsorName)
-            val etAmount = row.findViewById<EditText>(R.id.etSponsorAmount)
-            val etNote = row.findViewById<EditText>(R.id.etSponsorNote)
+            DesignSystem.applySponsorCard(row)
+            val etName = row.findViewById<DsInputField>(R.id.etSponsorName)
+            val etAmount = row.findViewById<DsInputField>(R.id.etSponsorAmount)
+            val etNote = row.findViewById<DsInputField>(R.id.etSponsorNote)
             val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveSponsor)
+
+            etName.applyTheme(activeTheme)
+            etAmount.applyTheme(activeTheme)
+            etNote.applyTheme(activeTheme)
 
             etName.setText(sponsor.name)
             etAmount.setText(BillSplitCalculator.formatNumberInput(sponsor.sponsorAmount))
@@ -440,15 +453,21 @@ class BillEditorActivity : AppCompatActivity() {
 
         splitMembers.forEachIndexed { index, member ->
             val row = inflater.inflate(R.layout.item_bill_member_editor, llMembersContainer, false)
-            val etName = row.findViewById<EditText>(R.id.etMemberName)
+            DesignSystem.applyNestedCard(row, activeTheme)
+            val etName = row.findViewById<DsInputField>(R.id.etMemberName)
             val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveMember)
-            val toggleMode = row.findViewById<MaterialButtonToggleGroup>(R.id.toggleMemberMode)
+            val toggleMode = row.findViewById<DsSegmentedToggle>(R.id.toggleMemberMode)
             val llWeightControls = row.findViewById<View>(R.id.llWeightControls)
-            val btnMinus = row.findViewById<MaterialButton>(R.id.btnWeightMinus)
-            val btnPlus = row.findViewById<MaterialButton>(R.id.btnWeightPlus)
-            val etWeight = row.findViewById<EditText>(R.id.etMemberWeight)
-            val etFixedAmount = row.findViewById<EditText>(R.id.etFixedAmount)
-            val etNote = row.findViewById<EditText>(R.id.etMemberNote)
+            val etWeight = row.findViewById<DsInputField>(R.id.etMemberWeight)
+            val etFixedAmount = row.findViewById<DsInputField>(R.id.etFixedAmount)
+            val etNote = row.findViewById<DsInputField>(R.id.etMemberNote)
+
+            etName.applyTheme(activeTheme)
+            etWeight.applyTheme(activeTheme)
+            etFixedAmount.applyTheme(activeTheme)
+            etNote.applyTheme(activeTheme)
+            toggleMode.applyTheme(activeTheme)
+            toggleMode.setOptions(listOf("Hệ số", "Cố định"), if (member.isFixed) 1 else 0)
 
             etName.setText(member.name)
             etWeight.setText(BillSplitCalculator.formatWeight(member.weight))
@@ -460,7 +479,6 @@ class BillEditorActivity : AppCompatActivity() {
                 etFixedAmount.visibility = if (isFixed) View.VISIBLE else View.GONE
             }
 
-            toggleMode.check(if (member.isFixed) R.id.btnModeFixed else R.id.btnModeWeight)
             applyModeVisibility(member.isFixed)
 
             etName.addTextChangedListener(SimpleWatcher { text ->
@@ -473,37 +491,14 @@ class BillEditorActivity : AppCompatActivity() {
                 updateCalculationPreview()
             })
 
-            toggleMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-                if (!isChecked) return@addOnButtonCheckedListener
-                val fixed = (checkedId == R.id.btnModeFixed)
+            toggleMode.onOptionSelected = { selectedIdx ->
+                val fixed = (selectedIdx == 1)
                 splitMembers[index] = splitMembers[index].copy(isFixed = fixed)
                 applyModeVisibility(fixed)
                 updateCalculationPreview()
             }
 
-            var updatingWeightText = false
-            btnMinus.setOnClickListener {
-                val cur = splitMembers[index].weight
-                val next = (cur - 1.0).coerceAtLeast(0.5)
-                splitMembers[index] = splitMembers[index].copy(weight = next)
-                updatingWeightText = true
-                etWeight.setText(BillSplitCalculator.formatWeight(next))
-                updatingWeightText = false
-                updateCalculationPreview()
-            }
-
-            btnPlus.setOnClickListener {
-                val cur = splitMembers[index].weight
-                val next = cur + 1.0
-                splitMembers[index] = splitMembers[index].copy(weight = next)
-                updatingWeightText = true
-                etWeight.setText(BillSplitCalculator.formatWeight(next))
-                updatingWeightText = false
-                updateCalculationPreview()
-            }
-
             etWeight.addTextChangedListener(SimpleWatcher { text ->
-                if (updatingWeightText) return@SimpleWatcher
                 val w = text.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                 splitMembers[index] = splitMembers[index].copy(weight = w)
                 updateCalculationPreview()

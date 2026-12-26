@@ -18,6 +18,7 @@ import com.google.android.material.floatingactionbutton.ExtendedFloatingActionBu
 import com.minhtu.mysisterapp.R
 import com.minhtu.mysisterapp.theme.AppTheme
 import com.minhtu.mysisterapp.theme.ThemeManager
+import com.minhtu.mysisterapp.ui.design.DesignSystem
 
 class BillListActivity : AppCompatActivity() {
 
@@ -113,10 +114,12 @@ class BillListActivity : AppCompatActivity() {
         chipGroupTags.removeAllViews()
 
         uniqueTags.forEach { tag ->
-            val chip = Chip(this).apply {
-                text = tag
-                isCheckable = true
+            val chip = DesignSystem.createTagChip(
+                context = this,
+                label = tag,
+                theme = activeTheme,
                 isChecked = (tag == selectedTag)
+            ).apply {
                 id = View.generateViewId()
             }
             chipGroupTags.addView(chip)

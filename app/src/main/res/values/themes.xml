@@ -6,6 +6,15 @@
         <item name="colorPrimaryContainer">@color/brand_primary_soft</item>
         <item name="colorOnPrimaryContainer">@color/brand_primary_dark</item>
         <item name="colorSecondary">@color/brand_secondary</item>
+        <item name="colorOnSecondary">@android:color/white</item>
+        <item name="colorSecondaryContainer">@color/brand_primary_soft</item>
+        <item name="colorOnSecondaryContainer">@color/brand_primary_dark</item>
+        <item name="colorSurface">@color/surface_card</item>
+        <item name="colorSurfaceVariant">@color/surface_search</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutline">@color/border_subtle</item>
+        <item name="colorOutlineVariant">@color/border_subtle</item>
         <item name="android:windowBackground">@color/surface_background</item>
         <item name="android:statusBarColor">@color/surface_background</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -15,9 +24,14 @@
     <!-- Cánh hoa hồng (mặc định) -->
     <style name="Theme.MySisterApp.BlushPetal" parent="Theme.MySisterApp">
         <item name="colorPrimary">#CF6287</item>
-        <item name="colorPrimaryContainer">#FDF0F4</item>
+        <item name="colorPrimaryContainer">#FCEBF1</item>
         <item name="colorOnPrimaryContainer">#B24B6E</item>
         <item name="colorSecondary">#9A5FB5</item>
+        <item name="colorSecondaryContainer">#FCEBF1</item>
+        <item name="colorOnSecondaryContainer">#B24B6E</item>
+        <item name="colorSurfaceVariant">#F5ECF0</item>
+        <item name="colorOutline">#E5D3DB</item>
+        <item name="colorOutlineVariant">#EFE2E8</item>
         <item name="android:windowBackground">#FDF6F8</item>
         <item name="android:statusBarColor">#FDF6F8</item>
         <item name="android:navigationBarColor">#FDF6F8</item>
@@ -29,6 +43,11 @@
         <item name="colorPrimaryContainer">#EEF0FF</item>
         <item name="colorOnPrimaryContainer">#4A58C8</item>
         <item name="colorSecondary">#8266DC</item>
+        <item name="colorSecondaryContainer">#EEF0FF</item>
+        <item name="colorOnSecondaryContainer">#4A58C8</item>
+        <item name="colorSurfaceVariant">#EFEFF8</item>
+        <item name="colorOutline">#D6D8EC</item>
+        <item name="colorOutlineVariant">#E6E7F4</item>
         <item name="android:windowBackground">#F6F5FA</item>
         <item name="android:statusBarColor">#F6F5FA</item>
         <item name="android:navigationBarColor">#F6F5FA</item>
@@ -40,6 +59,11 @@
         <item name="colorPrimaryContainer">#F6EFEA</item>
         <item name="colorOnPrimaryContainer">#744F37</item>
         <item name="colorSecondary">#946375</item>
+        <item name="colorSecondaryContainer">#F6EFEA</item>
+        <item name="colorOnSecondaryContainer">#744F37</item>
+        <item name="colorSurfaceVariant">#F2ECE6</item>
+        <item name="colorOutline">#DFD3C9</item>
+        <item name="colorOutlineVariant">#ECE2DA</item>
         <item name="android:windowBackground">#F8F4F0</item>
         <item name="android:statusBarColor">#F8F4F0</item>
         <item name="android:navigationBarColor">#F8F4F0</item>
@@ -51,6 +75,11 @@
         <item name="colorPrimaryContainer">#EEF2F8</item>
         <item name="colorOnPrimaryContainer">#374A69</item>
         <item name="colorSecondary">#6267B3</item>
+        <item name="colorSecondaryContainer">#EEF2F8</item>
+        <item name="colorOnSecondaryContainer">#374A69</item>
+        <item name="colorSurfaceVariant">#ECEFF4</item>
+        <item name="colorOutline">#CFD6E2</item>
+        <item name="colorOutlineVariant">#E2E7EF</item>
         <item name="android:windowBackground">#F7F8FA</item>
         <item name="android:statusBarColor">#F7F8FA</item>
         <item name="android:navigationBarColor">#F7F8FA</item>

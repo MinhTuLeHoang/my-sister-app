@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardMemberEditor"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="8dp"
-    android:background="@drawable/bg_search"
+    android:layout_marginTop="10dp"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,31 +13,28 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <EditText
+        <com.minhtu.mysisterapp.ui.design.DsInputField
             android:id="@+id/etMemberName"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:background="@android:color/white"
             android:hint="Tên thành viên"
             android:inputType="textCapWords"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
             android:textSize="14sp" />
 
         <ImageButton
             android:id="@+id/btnRemoveMember"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginStart="6dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Xóa thành viên"
-            android:padding="6dp"
+            android:padding="7dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
-    <!-- Mode Toggle: Trọng số (Hệ số) vs Trả cố định -->
+    <!-- Mode Toggle (Hệ số vs Cố định) & Value Input -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -46,44 +42,12 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <com.minhtu.mysisterapp.ui.design.DsSegmentedToggle
             android:id="@+id/toggleMemberMode"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:checkedButton="@id/btnModeWeight"
-            app:selectionRequired="true"
-            app:singleSelection="true">
+            android:layout_height="wrap_content" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnModeWeight"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Hệ số"
-                android:textAllCaps="false"
-                android:textSize="12sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnModeFixed"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Cố định"
-                android:textAllCaps="false"
-                android:textSize="12sp" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
-
-        <!-- Weight Stepper -->
+        <!-- Weight Decimal Input (no +/- arrows, allows values like 1.5) -->
         <LinearLayout
             android:id="@+id/llWeightControls"
             android:layout_width="0dp"
@@ -93,74 +57,43 @@
             android:gravity="end|center_vertical"
             android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnWeightMinus"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:padding="0dp"
-                android:text="−"
-                android:textSize="16sp"
-                app:cornerRadius="10dp" />
-
-            <EditText
+            <com.minhtu.mysisterapp.ui.design.DsInputField
                 android:id="@+id/etMemberWeight"
-                android:layout_width="48dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="4dp"
-                android:layout_marginEnd="4dp"
-                android:background="@android:color/white"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:digits="0123456789.,"
                 android:gravity="center"
+                android:hint="vd: 1.5"
                 android:inputType="numberDecimal"
                 android:maxLines="1"
+                android:selectAllOnFocus="true"
                 android:text="1"
-                android:textSize="13.5sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnWeightPlus"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:padding="0dp"
-                android:text="+"
-                android:textSize="16sp"
-                app:cornerRadius="10dp" />
         </LinearLayout>
 
         <!-- Fixed Amount Input -->
-        <EditText
+        <com.minhtu.mysisterapp.ui.design.DsInputField
             android:id="@+id/etFixedAmount"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="38dp"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:background="@android:color/white"
+            android:gravity="end|center_vertical"
             android:hint="Số tiền (đ)"
             android:inputType="number"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
             android:textSize="13.5sp"
             android:visibility="gone" />
     </LinearLayout>
 
-    <EditText
+    <com.minhtu.mysisterapp.ui.design.DsInputField
         android:id="@+id/etMemberNote"
         android:layout_width="match_parent"
-        android:layout_height="34dp"
-        android:layout_marginTop="6dp"
-        android:background="@android:color/white"
+        android:layout_height="38dp"
+        android:layout_marginTop="8dp"
         android:hint="Ghi chú (vd: dắt bạn, đến trễ chỉ uống nước…)"
         android:inputType="textCapSentences"
         android:maxLines="1"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
         android:textSize="12.5sp" />
 </LinearLayout>

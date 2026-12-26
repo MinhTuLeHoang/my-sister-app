@@ -18,7 +18,9 @@ enum class AppTheme(
     val secondaryColor: Int,
     val primarySoftColor: Int,
     val patternColor: Int,
-    val patternType: PatternType
+    val patternType: PatternType,
+    val surfaceSoftColor: Int,
+    val borderColor: Int
 ) {
     BLUSH_PETAL(
         id = "blush-petal",
@@ -30,7 +32,9 @@ enum class AppTheme(
         secondaryColor = Color.parseColor("#9A5FB5"),
         primarySoftColor = Color.parseColor("#FCEBF1"),
         patternColor = Color.parseColor("#D9779B"),
-        patternType = PatternType.HEARTS_AND_PETALS
+        patternType = PatternType.HEARTS_AND_PETALS,
+        surfaceSoftColor = Color.parseColor("#FAF2F5"),
+        borderColor = Color.parseColor("#EBDCE3")
     ),
     LAVENDER_MIST(
         id = "lavender-mist",
@@ -42,7 +46,9 @@ enum class AppTheme(
         secondaryColor = Color.parseColor("#8266DC"),
         primarySoftColor = Color.parseColor("#EEF0FF"),
         patternColor = Color.parseColor("#8B7CE8"),
-        patternType = PatternType.MOONS_AND_STARS
+        patternType = PatternType.MOONS_AND_STARS,
+        surfaceSoftColor = Color.parseColor("#F3F3FA"),
+        borderColor = Color.parseColor("#DFE1F0")
     ),
     WARM_MOCHA(
         id = "warm-mocha",
@@ -54,7 +60,9 @@ enum class AppTheme(
         secondaryColor = Color.parseColor("#946375"),
         primarySoftColor = Color.parseColor("#F6EFEA"),
         patternColor = Color.parseColor("#8F6448"),
-        patternType = PatternType.TEDDY_BEARS
+        patternType = PatternType.TEDDY_BEARS,
+        surfaceSoftColor = Color.parseColor("#F6F1EC"),
+        borderColor = Color.parseColor("#E6DBD1")
     ),
     EDITORIAL_SLATE(
         id = "editorial-slate",
@@ -66,7 +74,9 @@ enum class AppTheme(
         secondaryColor = Color.parseColor("#6267B3"),
         primarySoftColor = Color.parseColor("#EEF2F8"),
         patternColor = Color.parseColor("#485E82"),
-        patternType = PatternType.NONE
+        patternType = PatternType.NONE,
+        surfaceSoftColor = Color.parseColor("#F3F5F8"),
+        borderColor = Color.parseColor("#DCE2EB")
     );
 
     enum class PatternType {
