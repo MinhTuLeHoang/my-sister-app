@@ -42,7 +42,8 @@ object BillPdfGenerator {
         context: Context,
         bill: BillSplitRecord,
         calc: BillCalculationResult,
-        labelNameMap: Map<String, String> = emptyMap()
+        labelNameMap: Map<String, String> = emptyMap(),
+        payerName: String? = null
     ): Result<File> = runCatching {
         cleanupOldReports(context)
         val dir = File(context.cacheDir, DIR_NAME).apply { if (!exists()) mkdirs() }
@@ -106,25 +107,36 @@ object BillPdfGenerator {
 
             var y = headerRect.bottom + 18f
 
-            // Tags row (if present)
+            // Payer pill + Tags row (if present)
+            val cleanPayer = payerName?.trim()?.takeIf { it.isNotEmpty() }
             val displayTags = bill.labelIds.mapNotNull { labelNameMap[it] }
-            if (displayTags.isNotEmpty()) {
+            if (cleanPayer != null || displayTags.isNotEmpty()) {
                 var tx = MARGIN
-                val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = COLOR_PRIMARY
+                val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = 10f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
-                val tagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFFCEBF1.toInt()
+                val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+                if (cleanPayer != null) {
+                    val payerLabel = ellipsize("Đã ứng trả: $cleanPayer", pillTextPaint, contentWidth - 20f)
+                    val pw = pillTextPaint.measureText(payerLabel) + 18f
+                    pillBgPaint.color = COLOR_OK_BG
+                    pillTextPaint.color = COLOR_OK_TEXT
+                    canvas.drawRoundRect(RectF(tx, y, tx + pw, y + 20f), 10f, 10f, pillBgPaint)
+                    canvas.drawText(payerLabel, tx + 9f, y + 13.5f, pillTextPaint)
+                    tx += pw + 6f
                 }
+
+                pillBgPaint.color = 0xFFFCEBF1.toInt()
+                pillTextPaint.color = COLOR_PRIMARY
                 displayTags.forEach { tag ->
                     val label = "#$tag"
-                    val tw = tagTextPaint.measureText(label) + 18f
+                    val tw = pillTextPaint.measureText(label) + 18f
                     if (tx + tw > PAGE_W - MARGIN) return@forEach
                     val rect = RectF(tx, y, tx + tw, y + 20f)
-                    canvas.drawRoundRect(rect, 10f, 10f, tagBgPaint)
-                    canvas.drawText(label, tx + 9f, y + 13.5f, tagTextPaint)
+                    canvas.drawRoundRect(rect, 10f, 10f, pillBgPaint)
+                    canvas.drawText(label, tx + 9f, y + 13.5f, pillTextPaint)
                     tx += tw + 6f
                 }
                 y += 32f

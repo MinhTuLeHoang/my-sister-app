@@ -1153,9 +1153,17 @@ class BillEditorActivity : AppCompatActivity() {
         }
 
         val labelNameMap = allAvailableLabels.associate { it.id to it.name }
+        val payerDisplayName = selectedPayerName?.takeIf { it.isNotBlank() }
+            ?: bill.payerPersonId?.let { id -> savedPeople.firstOrNull { it.id == id }?.name }
         Toast.makeText(this, "Đang tạo báo cáo PDF…", Toast.LENGTH_SHORT).show()
         Thread {
-            val result = BillPdfGenerator.generate(applicationContext, bill, calc, labelNameMap)
+            val result = BillPdfGenerator.generate(
+                context = applicationContext,
+                bill = bill,
+                calc = calc,
+                labelNameMap = labelNameMap,
+                payerName = payerDisplayName
+            )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { pdfFile ->
