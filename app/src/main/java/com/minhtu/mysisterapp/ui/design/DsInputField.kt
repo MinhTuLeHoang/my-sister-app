@@ -28,13 +28,12 @@ class DsInputField @JvmOverloads constructor(
         setTextColor(ContextCompat.getColor(context, R.color.text_primary))
         setHintTextColor(ContextCompat.getColor(context, R.color.text_hint))
         gravity = gravity or Gravity.CENTER_VERTICAL
-        val padH = DesignSystem.dp(context, 12f)
-        val padV = DesignSystem.dp(context, 6f)
-        if (paddingLeft == 0 && paddingRight == 0) {
-            setPadding(padH, padV, padH, padV)
-        }
         minHeight = DesignSystem.dp(context, 40f)
         applyBorder(hasFocus())
+
+        val padH = DesignSystem.dp(context, 14f)
+        val padV = DesignSystem.dp(context, 8f)
+        setPaddingRelative(padH, padV, padH, padV)
 
         super.setOnFocusChangeListener { v, hasFocus ->
             applyBorder(hasFocus)

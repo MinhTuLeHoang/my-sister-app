@@ -14,7 +14,7 @@
 
     <color name="text_primary">#241921</color>
     <color name="text_secondary">#6D5D67</color>
-    <color name="text_hint">#9A8993</color>
+    <color name="text_hint">#BEB0B8</color>
 
     <color name="status_ok">#1F8A5B</color>
     <color name="status_ok_soft">#E6F6EE</color>

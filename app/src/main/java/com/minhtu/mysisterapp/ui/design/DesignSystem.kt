@@ -83,6 +83,7 @@ object DesignSystem {
 
     fun styleTextInputLayout(layout: TextInputLayout, theme: AppTheme = ThemeManager.getActiveTheme(layout.context)) {
         val radius = dp(layout.context, 14f).toFloat()
+        val hintColor = ContextCompat.getColor(layout.context, R.color.text_hint)
         layout.setBoxCornerRadii(radius, radius, radius, radius)
         val strokeStates = ColorStateList(
             arrayOf(
@@ -105,9 +106,27 @@ object DesignSystem {
             ),
             intArrayOf(
                 theme.primaryColor,
-                ContextCompat.getColor(layout.context, R.color.text_hint)
+                hintColor
             )
         )
+        layout.placeholderTextColor = ColorStateList.valueOf(hintColor)
+        layout.editText?.setHintTextColor(hintColor)
+    }
+
+    /**
+     * Recursively applies theme-consistent outline & soft hint colors to every TextInputLayout
+     * under [root].
+     */
+    fun styleAllTextInputs(root: View, theme: AppTheme = ThemeManager.getActiveTheme(root.context)) {
+        if (root is TextInputLayout) {
+            styleTextInputLayout(root, theme)
+            return
+        }
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) {
+                styleAllTextInputs(root.getChildAt(i), theme)
+            }
+        }
     }
 
     /**
