@@ -24,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
@@ -43,6 +44,7 @@ class BillEditorActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_BILL_ID = "extra_bill_id"
         private const val MAX_PICK_IMAGES = 10
+        private const val STATE_PENDING_CAMERA_PATH = "state_pending_camera_path"
         private val SUGGESTED_TAGS = listOf("Ăn uống", "Cafe", "Du lịch", "Mua sắm", "Tiệc", "Khác")
     }
 
@@ -68,6 +70,7 @@ class BillEditorActivity : AppCompatActivity() {
     private var isEditingExisting: Boolean = false
     private var selectedDateMillis: Long = System.currentTimeMillis()
     private var currentRule: SplitRule = SplitRule.WEIGHT
+    private var pendingCameraPath: String? = null
 
     private val sponsors = mutableListOf<BillMember>()
     private val splitMembers = mutableListOf<BillMember>()
@@ -86,11 +89,33 @@ class BillEditorActivity : AppCompatActivity() {
         }
     }
 
+    private val takePictureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val path = pendingCameraPath
+        pendingCameraPath = null
+        val file = path?.let { File(it) }
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                file
+            )
+            handlePickedImages(listOf(uri)) {
+                runCatching { file.delete() }
+            }
+        } else {
+            runCatching { file?.delete() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         activeTheme = ThemeManager.applyStyle(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_bill_editor)
         ThemeManager.applyWindowBackground(this, activeTheme)
+
+        pendingCameraPath = savedInstanceState?.getString(STATE_PENDING_CAMERA_PATH)
 
         db = BillDbHelper.getInstance(this)
         bindViews()
@@ -212,9 +237,7 @@ class BillEditorActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btnPickPhoto).setOnClickListener {
-            pickImagesLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
+            showPhotoSourceDialog()
         }
 
         btnResetWeights.setOnClickListener { resetAllWeightsToOne() }
@@ -240,6 +263,62 @@ class BillEditorActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PENDING_CAMERA_PATH, pendingCameraPath)
+    }
+
+    private fun showPhotoSourceDialog() {
+        val options = arrayOf("Chụp ảnh bằng máy ảnh", "Chọn từ thư viện")
+        AlertDialog.Builder(this)
+            .setTitle("Thêm hình ảnh hóa đơn")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> launchCamera()
+                    1 -> pickImagesLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun launchCamera() {
+        val captureFile = runCatching {
+            val dir = File(cacheDir, "camera").apply { if (!exists()) mkdirs() }
+            File(dir, "capture_${System.currentTimeMillis()}.jpg")
+        }.getOrElse { err ->
+            Toast.makeText(
+                this,
+                "Không thể chuẩn bị tệp ảnh tạm: ${err.message ?: "lỗi không rõ"}",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "${packageName}.fileprovider", captureFile)
+        }.getOrElse { err ->
+            runCatching { captureFile.delete() }
+            Toast.makeText(
+                this,
+                "Không thể mở máy ảnh: ${err.message ?: "lỗi không rõ"}",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        pendingCameraPath = captureFile.absolutePath
+        runCatching {
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraPath = null
+            runCatching { captureFile.delete() }
+            Toast.makeText(this, "Thiết bị không có ứng dụng máy ảnh.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun resetAllWeightsToOne() {
         for (i in splitMembers.indices) {
             if (!splitMembers[i].isFixed) {
@@ -250,7 +329,7 @@ class BillEditorActivity : AppCompatActivity() {
         updateCalculationPreview()
     }
 
-    private fun handlePickedImages(uris: List<Uri>) {
+    private fun handlePickedImages(uris: List<Uri>, onComplete: (() -> Unit)? = null) {
         Toast.makeText(
             this,
             "Đang lưu bản sao ${uris.size} ảnh vào ứng dụng…",
@@ -271,6 +350,7 @@ class BillEditorActivity : AppCompatActivity() {
                     lastError = err.message
                 }
             }
+            onComplete?.invoke()
 
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
