@@ -287,19 +287,77 @@ class BillEditorActivity : AppCompatActivity() {
     }
 
     private fun showPhotoSourceDialog() {
-        val options = arrayOf("Chụp ảnh bằng máy ảnh", "Chọn từ thư viện")
-        AlertDialog.Builder(this)
-            .setTitle("Thêm hình ảnh hóa đơn")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> launchCamera()
-                    1 -> pickImagesLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                }
-            }
-            .setNegativeButton("Hủy", null)
-            .show()
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_photo_source, null, false)
+
+        val root = view.findViewById<View>(R.id.rootPhotoSourceSheet)
+        val topRadius = DesignSystem.dp(this, 26f).toFloat()
+        root.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadii = floatArrayOf(topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f)
+            setColor(ContextCompat.getColor(this@BillEditorActivity, R.color.surface_card))
+        }
+
+        view.findViewById<View>(R.id.viewDragHandle).background = DesignSystem.roundedBox(
+            context = this,
+            fillColor = activeTheme.borderColor,
+            cornerRadiusDp = 99f
+        )
+
+        val optionCamera = view.findViewById<View>(R.id.optionCamera)
+        val optionGallery = view.findViewById<View>(R.id.optionGallery)
+        DesignSystem.applyNestedCard(optionCamera, activeTheme)
+        DesignSystem.applyNestedCard(optionGallery, activeTheme)
+
+        val badgeBg = DesignSystem.roundedBox(
+            context = this,
+            fillColor = activeTheme.primarySoftColor,
+            cornerRadiusDp = 14f
+        )
+        val badgeBg2 = DesignSystem.roundedBox(
+            context = this,
+            fillColor = activeTheme.primarySoftColor,
+            cornerRadiusDp = 14f
+        )
+        val primaryTint = android.content.res.ColorStateList.valueOf(activeTheme.primaryColor)
+        val hintTint = android.content.res.ColorStateList.valueOf(
+            ContextCompat.getColor(this, R.color.text_hint)
+        )
+
+        view.findViewById<ImageView>(R.id.ivCameraBadge).apply {
+            background = badgeBg
+            imageTintList = primaryTint
+        }
+        view.findViewById<ImageView>(R.id.ivGalleryBadge).apply {
+            background = badgeBg2
+            imageTintList = primaryTint
+        }
+        view.findViewById<ImageView>(R.id.ivCameraChevron).imageTintList = hintTint
+        view.findViewById<ImageView>(R.id.ivGalleryChevron).imageTintList = hintTint
+
+        val btnCancel = view.findViewById<MaterialButton>(R.id.btnCancelPhotoSource)
+        DesignSystem.styleTonalButton(btnCancel, activeTheme)
+        btnCancel.cornerRadius = DesignSystem.dp(this, 14f)
+
+        optionCamera.setOnClickListener {
+            sheet.dismiss()
+            launchCamera()
+        }
+        optionGallery.setOnClickListener {
+            sheet.dismiss()
+            pickImagesLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+        btnCancel.setOnClickListener {
+            sheet.dismiss()
+        }
+
+        sheet.setContentView(view)
+        sheet.show()
+        // Clear default BottomSheetDialog frame background so custom top corner radius renders cleanly
+        sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
     }
 
     private fun launchCamera() {
