@@ -65,6 +65,23 @@ object DesignSystem {
         )
     }
 
+    /**
+     * Styles a circular avatar badge showing a person's 1-based index.
+     */
+    fun styleIndexAvatar(
+        badge: android.widget.TextView,
+        index: Int,
+        bgColor: Int,
+        textColor: Int = Color.WHITE
+    ) {
+        badge.text = index.toString()
+        badge.setTextColor(textColor)
+        badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bgColor)
+        }
+    }
+
     fun styleTonalButton(button: MaterialButton, theme: AppTheme = ThemeManager.getActiveTheme(button.context)) {
         button.backgroundTintList = ColorStateList.valueOf(theme.primarySoftColor)
         button.setTextColor(theme.primaryColor)
