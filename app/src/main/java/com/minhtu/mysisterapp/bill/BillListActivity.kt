@@ -1,6 +1,7 @@
 package com.minhtu.mysisterapp.bill
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -8,10 +9,12 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
@@ -34,11 +37,22 @@ class BillListActivity : AppCompatActivity() {
     private lateinit var etSearch: EditText
     private lateinit var btnClearSearch: ImageButton
     private lateinit var chipGroupTags: ChipGroup
+    private lateinit var llNormalHeader: View
+    private lateinit var llSelectionHeader: View
+    private lateinit var tvSelectionCount: TextView
+    private lateinit var btnSelectAllBills: MaterialButton
+    private lateinit var fabAddBill: ExtendedFloatingActionButton
+    private lateinit var llSelectionBottomBar: View
+    private lateinit var btnExportConsolidated: MaterialButton
 
     private var allBills: List<BillSplitRecord> = emptyList()
+    private var filteredBills: List<BillSplitRecord> = emptyList()
     private var allLabels: List<BillLabel> = emptyList()
     private var labelNameMap: Map<String, String> = emptyMap()
+    private var personNameMap: Map<String, String> = emptyMap()
     private var selectedLabelId: String? = null
+    private var isSelectionMode: Boolean = false
+    private val selectedBillIds = linkedSetOf<String>()
     private lateinit var activeTheme: AppTheme
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +69,16 @@ class BillListActivity : AppCompatActivity() {
         etSearch = findViewById(R.id.etSearchBill)
         btnClearSearch = findViewById(R.id.btnClearBillSearch)
         chipGroupTags = findViewById(R.id.chipGroupTags)
+        llNormalHeader = findViewById(R.id.llNormalHeader)
+        llSelectionHeader = findViewById(R.id.llSelectionHeader)
+        tvSelectionCount = findViewById(R.id.tvSelectionCount)
+        btnSelectAllBills = findViewById(R.id.btnSelectAllBills)
+        fabAddBill = findViewById(R.id.fabAddBill)
+        llSelectionBottomBar = findViewById(R.id.llSelectionBottomBar)
+        btnExportConsolidated = findViewById(R.id.btnExportConsolidated)
+
+        btnExportConsolidated.backgroundTintList = ColorStateList.valueOf(activeTheme.primaryColor)
+        btnSelectAllBills.setTextColor(activeTheme.primaryColor)
 
         com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this)
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
@@ -63,15 +87,41 @@ class BillListActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btnClose).setOnClickListener {
             com.minhtu.mysisterapp.ui.navigation.AppNavigator.closeLayerToHome(this)
         }
+        findViewById<ImageButton>(R.id.btnExitSelection).setOnClickListener {
+            exitSelectionMode()
+        }
+        btnSelectAllBills.setOnClickListener {
+            toggleSelectAll()
+        }
+        btnExportConsolidated.setOnClickListener {
+            exportConsolidatedReport()
+        }
 
         adapter = BillListAdapter(
-            onItemClick = { bill -> openEditor(bill.id) },
+            onItemClick = { bill ->
+                if (isSelectionMode) {
+                    toggleBillSelection(bill.id)
+                } else {
+                    openEditor(bill.id)
+                }
+            },
+            onItemLongClick = { bill ->
+                if (!isSelectionMode) {
+                    isSelectionMode = true
+                    selectedBillIds.clear()
+                    selectedBillIds.add(bill.id)
+                    updateSelectionUi()
+                    submitAdapter()
+                } else {
+                    toggleBillSelection(bill.id)
+                }
+            },
             onDeleteClick = { bill -> confirmDelete(bill) }
         )
         rvBills.layoutManager = LinearLayoutManager(this)
         rvBills.adapter = adapter
 
-        findViewById<ExtendedFloatingActionButton>(R.id.fabAddBill).setOnClickListener {
+        fabAddBill.setOnClickListener {
             openEditor(null)
         }
 
@@ -103,9 +153,16 @@ class BillListActivity : AppCompatActivity() {
     private fun loadBills() {
         allLabels = db.getAllLabels()
         labelNameMap = allLabels.associate { it.id to it.name }
+        personNameMap = db.getPersonNameMap()
         allBills = db.getAllBills()
+        val validIds = allBills.map { it.id }.toSet()
+        selectedBillIds.retainAll(validIds)
+        if (isSelectionMode && selectedBillIds.isEmpty()) {
+            isSelectionMode = false
+        }
         rebuildTagChips()
         applyFilters()
+        updateSelectionUi()
     }
 
     private fun rebuildTagChips() {
@@ -169,7 +226,7 @@ class BillListActivity : AppCompatActivity() {
         val normalizedQuery = BillSplitCalculator.normalizeSearch(etSearch.text?.toString().orEmpty().trim())
         val activeFilterId = selectedLabelId
 
-        val filtered = allBills.filter { bill ->
+        filteredBills = allBills.filter { bill ->
             val matchesTag = activeFilterId == null || activeFilterId in bill.labelIds
             if (!matchesTag) return@filter false
             if (normalizedQuery.isEmpty()) return@filter true
@@ -180,14 +237,131 @@ class BillListActivity : AppCompatActivity() {
                 val displayName = labelNameMap[id] ?: return@any false
                 BillSplitCalculator.normalizeSearch(displayName).contains(normalizedQuery)
             }
-            val memberMatch = bill.members.any { BillSplitCalculator.normalizeSearch(it.name).contains(normalizedQuery) }
-            titleMatch || noteMatch || tagMatch || memberMatch
+            val payerMatch = bill.payerPersonId?.let { personNameMap[it] }
+                ?.let { BillSplitCalculator.normalizeSearch(it).contains(normalizedQuery) } == true
+            val memberMatch = bill.members.any { m ->
+                val display = m.personId?.let { personNameMap[it] } ?: m.name
+                BillSplitCalculator.normalizeSearch(display).contains(normalizedQuery)
+            }
+            titleMatch || noteMatch || tagMatch || payerMatch || memberMatch
         }
 
-        adapter.submit(filtered, labelNameMap)
-        tvCountBadge.text = "${filtered.size} hóa đơn"
-        emptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
-        rvBills.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE
+        submitAdapter()
+        tvCountBadge.text = "${filteredBills.size} hóa đơn"
+        emptyState.visibility = if (filteredBills.isEmpty()) View.VISIBLE else View.GONE
+        rvBills.visibility = if (filteredBills.isEmpty()) View.GONE else View.VISIBLE
+        if (isSelectionMode) updateSelectionUi()
+    }
+
+    private fun submitAdapter() {
+        adapter.submit(
+            newItems = filteredBills,
+            newLabelNameMap = labelNameMap,
+            newPersonNameMap = personNameMap,
+            isSelectionMode = isSelectionMode,
+            newSelectedIds = selectedBillIds.toSet()
+        )
+    }
+
+    private fun toggleBillSelection(billId: String) {
+        if (billId in selectedBillIds) {
+            selectedBillIds.remove(billId)
+            if (selectedBillIds.isEmpty()) {
+                exitSelectionMode()
+                return
+            }
+        } else {
+            selectedBillIds.add(billId)
+        }
+        updateSelectionUi()
+        submitAdapter()
+    }
+
+    private fun toggleSelectAll() {
+        val visibleIds = filteredBills.map { it.id }
+        val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedBillIds }
+        if (allVisibleSelected) {
+            selectedBillIds.removeAll(visibleIds.toSet())
+        } else {
+            selectedBillIds.addAll(visibleIds)
+        }
+        updateSelectionUi()
+        submitAdapter()
+    }
+
+    private fun exitSelectionMode() {
+        isSelectionMode = false
+        selectedBillIds.clear()
+        updateSelectionUi()
+        submitAdapter()
+    }
+
+    private fun updateSelectionUi() {
+        if (isSelectionMode) {
+            llNormalHeader.visibility = View.GONE
+            llSelectionHeader.visibility = View.VISIBLE
+            fabAddBill.visibility = View.GONE
+            llSelectionBottomBar.visibility = View.VISIBLE
+            tvSelectionCount.text = "Đã chọn ${selectedBillIds.size} hóa đơn"
+            val allVisibleSelected = filteredBills.isNotEmpty() &&
+                filteredBills.all { it.id in selectedBillIds }
+            btnSelectAllBills.text = if (allVisibleSelected) "Bỏ chọn" else "Chọn tất cả"
+            btnExportConsolidated.isEnabled = selectedBillIds.isNotEmpty()
+            btnExportConsolidated.text = "Xuất báo cáo tổng hợp (${selectedBillIds.size})"
+        } else {
+            llNormalHeader.visibility = View.VISIBLE
+            llSelectionHeader.visibility = View.GONE
+            fabAddBill.visibility = View.VISIBLE
+            llSelectionBottomBar.visibility = View.GONE
+        }
+    }
+
+    private fun exportConsolidatedReport() {
+        val selectedBills = allBills.filter { it.id in selectedBillIds }
+        if (selectedBills.isEmpty()) {
+            Toast.makeText(this, "Hãy chọn ít nhất 1 hóa đơn.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val currentLabels = labelNameMap
+        val currentPeople = personNameMap
+        Toast.makeText(
+            this,
+            "Đang tạo báo cáo tổng hợp ${selectedBills.size} hóa đơn…",
+            Toast.LENGTH_SHORT
+        ).show()
+
+        Thread {
+            val report = BillSplitCalculator.calculateConsolidatedReport(selectedBills, currentPeople)
+            val result = BillPdfGenerator.generateConsolidatedReport(applicationContext, report, currentLabels)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { pdfFile ->
+                    exitSelectionMode()
+                    val intent = Intent(this, PdfPreviewActivity::class.java).apply {
+                        putExtra(PdfPreviewActivity.EXTRA_PDF_PATH, pdfFile.absolutePath)
+                        putExtra(PdfPreviewActivity.EXTRA_BILL_TITLE, "Báo cáo tổng hợp (${selectedBills.size} hóa đơn)")
+                    }
+                    com.minhtu.mysisterapp.ui.navigation.AppNavigator.pushScreen(this, intent)
+                }.onFailure { err ->
+                    Toast.makeText(
+                        this,
+                        "Lỗi tạo báo cáo tổng hợp: ${err.message ?: "không rõ"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (isSelectionMode) {
+            exitSelectionMode()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     private fun openEditor(billId: String?) {

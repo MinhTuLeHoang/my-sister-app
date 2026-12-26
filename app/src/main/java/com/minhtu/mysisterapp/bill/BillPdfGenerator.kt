@@ -412,6 +412,521 @@ object BillPdfGenerator {
         outFile
     }
 
+    /**
+     * Generates a consolidated multi-bill PDF report:
+     * 1. Header banner summarizing all selected bills.
+     * 2. Each bill ("Chầu 1", "Chầu 2", ...) with its own payer, split table, and nearby receipt images.
+     * 3. Final summary page with total paid / owed / net balance per person and simplified transfers.
+     */
+    fun generateConsolidatedReport(
+        context: Context,
+        report: ConsolidatedReportResult,
+        labelNameMap: Map<String, String> = emptyMap()
+    ): Result<File> = runCatching {
+        cleanupOldReports(context)
+        val dir = File(context.cacheDir, DIR_NAME).apply { if (!exists()) mkdirs() }
+        val outFile = File(dir, "tong-hop-${report.items.size}-hoa-don.pdf")
+
+        val doc = PdfDocument()
+        try {
+            var pageNumber = 1
+            var pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create()
+            var page = doc.startPage(pageInfo)
+            var canvas = page.canvas
+            val contentWidth = PAGE_W - MARGIN * 2
+            val maxContentY = PAGE_H - 54f
+
+            fun newPage() {
+                drawFooter(canvas, pageNumber)
+                doc.finishPage(page)
+                pageNumber++
+                pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create()
+                page = doc.startPage(pageInfo)
+                canvas = page.canvas
+                canvas.drawColor(Color.WHITE)
+            }
+
+            canvas.drawColor(Color.WHITE)
+
+            // Gradient Header Banner
+            val headerRect = RectF(MARGIN, 28f, PAGE_W - MARGIN, 122f)
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    headerRect.left, headerRect.top,
+                    headerRect.right, headerRect.bottom,
+                    COLOR_PRIMARY, COLOR_SECONDARY,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRoundRect(headerRect, 18f, 18f, headerPaint)
+
+            val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xE6FFFFFF.toInt()
+                textSize = 11f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText(
+                "MY-SISTER-APP  •  BÁO CÁO TỔNG HỢP CHIA TIỀN",
+                headerRect.left + 20f,
+                headerRect.top + 28f,
+                brandPaint
+            )
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 20f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText(
+                "Tổng hợp ${report.items.size} chầu • ${BillSplitCalculator.formatCurrency(report.totalAmount)}",
+                headerRect.left + 20f,
+                headerRect.top + 56f,
+                titlePaint
+            )
+
+            val dateRange = if (report.items.isNotEmpty()) {
+                val first = BillSplitCalculator.formatDate(report.items.first().bill.dateMillis)
+                val last = BillSplitCalculator.formatDate(report.items.last().bill.dateMillis)
+                if (first == last) "Ngày: $first" else "Từ $first đến $last"
+            } else {
+                ""
+            }
+            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xE6FFFFFF.toInt()
+                textSize = 11.5f
+            }
+            canvas.drawText(
+                "$dateRange   •   ${report.settlements.size} thành viên   •   ${report.transfers.size} lượt chuyển khoản",
+                headerRect.left + 20f,
+                headerRect.top + 78f,
+                metaPaint
+            )
+
+            var y = headerRect.bottom + 18f
+
+            val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT_PRIMARY
+                textSize = 13f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT_PRIMARY
+                textSize = 10.5f
+            }
+            val cellMutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT_SECONDARY
+                textSize = 9.5f
+            }
+            val cellBoldRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT_PRIMARY
+                textSize = 10.5f
+                textAlign = Paint.Align.RIGHT
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_BORDER
+                style = Paint.Style.STROKE
+                strokeWidth = 0.8f
+            }
+            val rowAltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ROW_ALT }
+            val softBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG_SOFT }
+            val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_PRIMARY
+                textSize = 9f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val tagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFCEBF1.toInt() }
+
+            // Each bill section with its split breakdown and nearby receipt photos
+            report.items.forEachIndexed { idx, item ->
+                val bill = item.bill
+                val calc = item.calc
+                val billHeaderH = 54f
+                val tableHeadH = 22f
+                val rowH = 22f
+                val minBlockH = billHeaderH + tableHeadH + rowH * minOf(calc.shares.size, 3) + 12f
+                if (y + minBlockH > maxContentY) {
+                    newPage()
+                    y = 36f
+                }
+
+                // Bill Header Card
+                val billCardRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + billHeaderH)
+                canvas.drawRoundRect(billCardRect, 12f, 12f, softBgPaint)
+                canvas.drawRoundRect(billCardRect, 12f, 12f, borderPaint)
+
+                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = COLOR_PRIMARY
+                    textSize = 9.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                canvas.drawText("CHẦU ${idx + 1}", MARGIN + 12f, y + 17f, badgePaint)
+                val titleBillPaint = Paint(sectionPaint).apply { textSize = 13f }
+                canvas.drawText(
+                    ellipsize(bill.title, titleBillPaint, contentWidth - 150f),
+                    MARGIN + 62f,
+                    y + 17f,
+                    titleBillPaint
+                )
+                val billAmtPaint = Paint(cellBoldRight).apply {
+                    color = COLOR_PRIMARY
+                    textSize = 12.5f
+                }
+                canvas.drawText(
+                    BillSplitCalculator.formatCurrency(bill.totalAmount),
+                    PAGE_W - MARGIN - 12f,
+                    y + 17f,
+                    billAmtPaint
+                )
+
+                val payerText = if (!item.payerName.isNullOrBlank()) {
+                    "Đã ứng trả: ${item.payerName}"
+                } else {
+                    "Chưa chọn người trả"
+                }
+                val subLine = "${BillSplitCalculator.formatDate(bill.dateMillis)}  •  $payerText"
+                canvas.drawText(subLine, MARGIN + 12f, y + 34f, cellMutedPaint)
+
+                // Compact tags on right of line 2
+                val tags = bill.labelIds.mapNotNull { labelNameMap[it] }
+                if (tags.isNotEmpty()) {
+                    val tagsStr = tags.joinToString(" ") { "#$it" }
+                    val tagRightPaint = Paint(tagTextPaint).apply { textAlign = Paint.Align.RIGHT }
+                    canvas.drawText(
+                        ellipsize(tagsStr, tagRightPaint, 160f),
+                        PAGE_W - MARGIN - 12f,
+                        y + 34f,
+                        tagRightPaint
+                    )
+                }
+
+                if (bill.note.isNotBlank()) {
+                    canvas.drawText(
+                        ellipsize("Ghi chú: ${bill.note}", cellMutedPaint, contentWidth - 24f),
+                        MARGIN + 12f,
+                        y + 47f,
+                        cellMutedPaint
+                    )
+                }
+
+                y += billHeaderH + 6f
+
+                // Compact Split Table Header
+                val thBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3E2E39.toInt() }
+                canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + tableHeadH), 6f, 6f, thBg)
+                val thPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 9.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val thRight = Paint(thPaint).apply { textAlign = Paint.Align.RIGHT }
+                canvas.drawText("Thành viên", MARGIN + 10f, y + 14.5f, thPaint)
+                canvas.drawText("Hình thức / Ghi chú", MARGIN + 190f, y + 14.5f, thPaint)
+                canvas.drawText("Phần tiền", PAGE_W - MARGIN - 10f, y + 14.5f, thRight)
+                y += tableHeadH + 2f
+
+                calc.shares.forEachIndexed { sIdx, share ->
+                    if (y + rowH > maxContentY) {
+                        newPage()
+                        y = 36f
+                    }
+                    if (sIdx % 2 == 1) {
+                        canvas.drawRect(MARGIN, y, PAGE_W - MARGIN, y + rowH, rowAltPaint)
+                    }
+                    canvas.drawLine(MARGIN, y + rowH, PAGE_W - MARGIN, y + rowH, borderPaint)
+                    canvas.drawText(
+                        ellipsize(share.member.name, cellPaint, 170f),
+                        MARGIN + 10f,
+                        y + 14.5f,
+                        cellPaint
+                    )
+                    val displayNote = listOf(share.roleLabel, share.note)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • ")
+                    canvas.drawText(
+                        ellipsize(displayNote, cellMutedPaint, 195f),
+                        MARGIN + 190f,
+                        y + 14.5f,
+                        cellMutedPaint
+                    )
+                    cellBoldRight.color = when {
+                        share.member.isSponsor -> COLOR_SPONSOR_TEXT
+                        share.member.isFixed -> COLOR_SECONDARY
+                        else -> COLOR_TEXT_PRIMARY
+                    }
+                    canvas.drawText(
+                        BillSplitCalculator.formatCurrency(share.amountToPay),
+                        PAGE_W - MARGIN - 10f,
+                        y + 14.5f,
+                        cellBoldRight
+                    )
+                    y += rowH
+                }
+
+                // Nearby receipt images for THIS bill
+                val imageMetas = bill.imagePaths
+                    .mapIndexed { iIdx, path -> readImageMeta(File(path), iIdx + 1) }
+                    .filterNotNull()
+
+                if (imageMetas.isNotEmpty()) {
+                    y += 8f
+                    val imageRows = buildImageRows(imageMetas)
+                    val rowGap = 10f
+                    val rowSpacing = 8f
+                    val cardPad = 3f
+                    val captionH = 12f
+                    val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = COLOR_TEXT_SECONDARY
+                        textSize = 8f
+                        textAlign = Paint.Align.CENTER
+                    }
+
+                    imageRows.forEach { row ->
+                        val cellW = (contentWidth - rowGap * (row.size - 1)) / row.size
+                        // Keep per-bill images compact so they stay visually close to their bill
+                        val rowImgH = (estimateRowImageHeight(row, cellW, cardPad) * 0.68f).coerceAtMost(185f)
+                        val rowCardH = rowImgH + cardPad * 2
+                        val totalRowH = rowCardH + captionH
+
+                        if (y + totalRowH > maxContentY) {
+                            newPage()
+                            y = 36f
+                        }
+
+                        row.forEachIndexed { colIdx, meta ->
+                            val cellLeft = MARGIN + colIdx * (cellW + rowGap)
+                            val cardRect = RectF(cellLeft, y, cellLeft + cellW, y + rowCardH)
+                            canvas.drawRoundRect(cardRect, 8f, 8f, softBgPaint)
+
+                            val bitmap = decodeScaledBitmap(meta.file, if (row.size == 1) 800 else 560)
+                            if (bitmap != null) {
+                                val innerMaxW = (cellW - cardPad * 2).coerceAtLeast(1f)
+                                val innerMaxH = (rowCardH - cardPad * 2).coerceAtLeast(1f)
+                                val scale = minOf(
+                                    innerMaxW / bitmap.width.toFloat(),
+                                    innerMaxH / bitmap.height.toFloat()
+                                )
+                                val drawW = bitmap.width * scale
+                                val drawH = bitmap.height * scale
+                                val imgLeft = cellLeft + (cellW - drawW) / 2f
+                                val imgTop = y + (rowCardH - drawH) / 2f
+                                val dstRect = RectF(imgLeft, imgTop, imgLeft + drawW, imgTop + drawH)
+                                val clipPath = Path().apply {
+                                    addRoundRect(dstRect, 5f, 5f, Path.Direction.CW)
+                                }
+                                canvas.save()
+                                canvas.clipPath(clipPath)
+                                canvas.drawBitmap(bitmap, null, dstRect, null)
+                                canvas.restore()
+                                bitmap.recycle()
+                            }
+                            canvas.drawRoundRect(cardRect, 8f, 8f, borderPaint)
+                            canvas.drawText(
+                                "Chầu ${idx + 1} - Ảnh ${meta.displayNumber}",
+                                cellLeft + cellW / 2f,
+                                cardRect.bottom + 9.5f,
+                                captionPaint
+                            )
+                        }
+                        y += totalRowH + rowSpacing
+                    }
+                }
+
+                y += 18f
+            }
+
+            // --- Final Consolidated Settlement Summary Page ---
+            newPage()
+            y = 36f
+
+            val finalHeaderRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + 66f)
+            val finalHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    finalHeaderRect.left, finalHeaderRect.top,
+                    finalHeaderRect.right, finalHeaderRect.bottom,
+                    COLOR_SECONDARY, COLOR_PRIMARY,
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRoundRect(finalHeaderRect, 14f, 14f, finalHeaderPaint)
+            val fhTitle = Paint(titlePaint).apply { textSize = 17f }
+            canvas.drawText("BẢNG TỔNG KẾT CÔNG NỢ CUỐI CÙNG", MARGIN + 18f, y + 29f, fhTitle)
+            canvas.drawText(
+                "Cân đối toàn bộ ${report.items.size} chầu • Tối giản còn ${report.transfers.size} lượt chuyển khoản",
+                MARGIN + 18f,
+                y + 50f,
+                metaPaint
+            )
+            y = finalHeaderRect.bottom + 16f
+
+            // 3 Summary KPI Cards
+            val gap = 10f
+            val cardW = (contentWidth - gap * 2) / 3f
+            val cardH = 60f
+            drawKpiCard(
+                canvas,
+                RectF(MARGIN, y, MARGIN + cardW, y + cardH),
+                "TỔNG CHI TIÊU",
+                BillSplitCalculator.formatCurrency(report.totalAmount),
+                COLOR_BG_SOFT,
+                COLOR_TEXT_PRIMARY
+            )
+            drawKpiCard(
+                canvas,
+                RectF(MARGIN + cardW + gap, y, MARGIN + cardW * 2 + gap, y + cardH),
+                "SỐ CHẦU GỘP",
+                "${report.items.size} hóa đơn",
+                COLOR_SPONSOR_BG,
+                COLOR_SPONSOR_TEXT
+            )
+            drawKpiCard(
+                canvas,
+                RectF(MARGIN + (cardW + gap) * 2, y, PAGE_W - MARGIN, y + cardH),
+                "LƯỢT CHUYỂN KHOẢN",
+                "${report.transfers.size} giao dịch",
+                COLOR_OK_BG,
+                COLOR_OK_TEXT
+            )
+            y += cardH + 20f
+
+            if (report.missingPayerCount > 0) {
+                val warnBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SPONSOR_BG }
+                val warnRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + 32f)
+                canvas.drawRoundRect(warnRect, 8f, 8f, warnBg)
+                val warnText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = COLOR_SPONSOR_TEXT
+                    textSize = 9.8f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                canvas.drawText(
+                    "Lưu ý: Có ${report.missingPayerCount} hóa đơn chưa chọn người đã trả trước nên chưa cộng vào cột \"Đã ứng trả\".",
+                    MARGIN + 12f,
+                    y + 19.5f,
+                    warnText
+                )
+                y += 42f
+            }
+
+            // Per-person Net Balance Table
+            canvas.drawText("Bảng cân đối từng thành viên", MARGIN, y, sectionPaint)
+            y += 10f
+
+            val sumHeaderBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2F222B.toInt() }
+            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 26f), 8f, 8f, sumHeaderBg)
+            val shPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 10f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val shRight = Paint(shPaint).apply { textAlign = Paint.Align.RIGHT }
+            val colPaidR = MARGIN + 275f
+            val colOwedR = MARGIN + 395f
+            val colNetR = PAGE_W - MARGIN - 12f
+            canvas.drawText("Thành viên", MARGIN + 12f, y + 17f, shPaint)
+            canvas.drawText("Đã ứng trả", colPaidR, y + 17f, shRight)
+            canvas.drawText("Phải chịu", colOwedR, y + 17f, shRight)
+            canvas.drawText("Chênh lệch", colNetR, y + 17f, shRight)
+            y += 28f
+
+            val sumRowH = 26f
+            report.settlements.forEachIndexed { idx, s ->
+                if (y + sumRowH > maxContentY) {
+                    newPage()
+                    y = 36f
+                }
+                if (idx % 2 == 1) {
+                    canvas.drawRect(MARGIN, y, PAGE_W - MARGIN, y + sumRowH, rowAltPaint)
+                }
+                canvas.drawLine(MARGIN, y + sumRowH, PAGE_W - MARGIN, y + sumRowH, borderPaint)
+
+                canvas.drawText(ellipsize(s.name, cellPaint, 155f), MARGIN + 12f, y + 17f, cellPaint)
+                cellBoldRight.color = COLOR_TEXT_PRIMARY
+                canvas.drawText(BillSplitCalculator.formatCurrency(s.totalPaid), colPaidR, y + 17f, cellBoldRight)
+                canvas.drawText(BillSplitCalculator.formatCurrency(s.totalOwed), colOwedR, y + 17f, cellBoldRight)
+
+                val netPrefix = when {
+                    s.netBalance > 0L -> "+"
+                    s.netBalance < 0L -> "-"
+                    else -> ""
+                }
+                cellBoldRight.color = when {
+                    s.netBalance > 0L -> COLOR_OK_TEXT
+                    s.netBalance < 0L -> COLOR_PRIMARY
+                    else -> COLOR_TEXT_SECONDARY
+                }
+                canvas.drawText(
+                    "$netPrefix${BillSplitCalculator.formatCurrency(kotlin.math.abs(s.netBalance))}",
+                    colNetR,
+                    y + 17f,
+                    cellBoldRight
+                )
+                y += sumRowH
+            }
+
+            y += 24f
+
+            // Simplified Transfers Section ("Ai chuyển cho ai")
+            canvas.drawText("Gợi ý chuyển khoản tối giản", MARGIN, y, sectionPaint)
+            y += 12f
+
+            if (report.transfers.isEmpty()) {
+                val okRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + 40f)
+                canvas.drawRoundRect(okRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_OK_BG })
+                val okTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = COLOR_OK_TEXT
+                    textSize = 11f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val emptyMsg = if (report.missingPayerCount == report.items.size) {
+                    "Chưa có hóa đơn nào gắn người ứng trả để tính chuyển khoản."
+                } else {
+                    "Mọi người đã cân bằng, không cần chuyển thêm tiền!"
+                }
+                canvas.drawText(emptyMsg, MARGIN + 14f, y + 24f, okTxt)
+            } else {
+                val transferH = 34f
+                report.transfers.forEachIndexed { idx, t ->
+                    if (y + transferH > maxContentY) {
+                        newPage()
+                        y = 36f
+                    }
+                    val cardRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + transferH)
+                    canvas.drawRoundRect(cardRect, 10f, 10f, tagBgPaint)
+                    val labelTxt = "${idx + 1}.  ${t.fromName}  →  ${t.toName}"
+                    val tPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = COLOR_TEXT_PRIMARY
+                        textSize = 11.5f
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    }
+                    canvas.drawText(ellipsize(labelTxt, tPaint, contentWidth - 135f), MARGIN + 14f, y + 21f, tPaint)
+
+                    val amtPaint = Paint(cellBoldRight).apply {
+                        color = COLOR_PRIMARY
+                        textSize = 12.5f
+                    }
+                    canvas.drawText(
+                        BillSplitCalculator.formatCurrency(t.amount),
+                        PAGE_W - MARGIN - 14f,
+                        y + 21f,
+                        amtPaint
+                    )
+                    y += transferH + 8f
+                }
+            }
+
+            drawFooter(canvas, pageNumber)
+            doc.finishPage(page)
+
+            FileOutputStream(outFile).use { out ->
+                doc.writeTo(out)
+            }
+        } finally {
+            doc.close()
+        }
+
+        outFile
+    }
+
     fun cleanupOldReports(context: Context) {
         val dir = File(context.cacheDir, DIR_NAME)
         if (!dir.exists()) return

@@ -252,4 +252,116 @@ object BillSplitCalculator {
             validationError = null
         )
     }
+
+    /**
+     * Aggregates multiple bills into a single settlement report:
+     * - Calculates each bill's own split breakdown.
+     * - Tracks totalPaid (from each bill's payerPersonId) and totalOwed per person.
+     * - Simplifies net balances into at most (N - 1) transfers using greedy matching.
+     */
+    fun calculateConsolidatedReport(
+        bills: List<BillSplitRecord>,
+        personNameMap: Map<String, String>
+    ): ConsolidatedReportResult {
+        val sortedBills = bills.sortedBy { it.dateMillis }
+        val namesByKey = linkedMapOf<String, String>()
+        val paidByKey = mutableMapOf<String, Long>()
+        val owedByKey = mutableMapOf<String, Long>()
+        var missingPayerCount = 0
+
+        val items = sortedBills.map { bill ->
+            val resolvedMembers = bill.members.map { m ->
+                val displayName = m.personId?.let { personNameMap[it] } ?: m.name
+                m.copy(name = displayName)
+            }
+            val calc = calculate(bill.totalAmount, bill.rule, resolvedMembers)
+            calc.shares.forEach { share ->
+                val key = share.member.personId?.takeIf { it.isNotBlank() }
+                    ?: "name:${normalizeSearch(share.member.name.trim())}"
+                if (key !in namesByKey) {
+                    namesByKey[key] = share.member.name.trim().ifBlank { "Không tên" }
+                }
+                owedByKey[key] = (owedByKey[key] ?: 0L) + share.amountToPay
+            }
+
+            val payerId = bill.payerPersonId?.takeIf { it.isNotBlank() }
+            val payerName = if (payerId != null) {
+                val resolved = personNameMap[payerId]
+                    ?: bill.members.firstOrNull { it.personId == payerId }?.name
+                if (!resolved.isNullOrBlank()) {
+                    if (payerId !in namesByKey) {
+                        namesByKey[payerId] = resolved
+                    }
+                    paidByKey[payerId] = (paidByKey[payerId] ?: 0L) + bill.totalAmount
+                    resolved
+                } else {
+                    missingPayerCount++
+                    null
+                }
+            } else {
+                missingPayerCount++
+                null
+            }
+
+            ConsolidatedBillItem(
+                bill = bill.copy(members = resolvedMembers),
+                calc = calc,
+                payerName = payerName
+            )
+        }
+
+        val settlements = namesByKey.entries.map { (key, name) ->
+            val paid = paidByKey[key] ?: 0L
+            val owed = owedByKey[key] ?: 0L
+            PersonSettlement(
+                personKey = key,
+                name = name,
+                totalPaid = paid,
+                totalOwed = owed,
+                netBalance = paid - owed
+            )
+        }.sortedWith(compareByDescending<PersonSettlement> { it.netBalance }.thenBy { it.name })
+
+        // Greedy debt simplification (largest debtor pays largest creditor)
+        val debtors = settlements.filter { it.netBalance < 0L }
+            .map { it.name to (-it.netBalance) }
+            .sortedByDescending { it.second }
+            .toMutableList()
+        val creditors = settlements.filter { it.netBalance > 0L }
+            .map { it.name to it.netBalance }
+            .sortedByDescending { it.second }
+            .toMutableList()
+
+        val transfers = mutableListOf<SettlementTransfer>()
+        var di = 0
+        var ci = 0
+        while (di < debtors.size && ci < creditors.size) {
+            val (debtorName, debtAmt) = debtors[di]
+            val (creditorName, creditAmt) = creditors[ci]
+            val transferAmt = minOf(debtAmt, creditAmt)
+            if (transferAmt > 0L) {
+                transfers.add(
+                    SettlementTransfer(
+                        fromName = debtorName,
+                        toName = creditorName,
+                        amount = transferAmt
+                    )
+                )
+            }
+            val remDebt = debtAmt - transferAmt
+            val remCredit = creditAmt - transferAmt
+            debtors[di] = debtorName to remDebt
+            creditors[ci] = creditorName to remCredit
+            if (remDebt <= 0L) di++
+            if (remCredit <= 0L) ci++
+        }
+
+        return ConsolidatedReportResult(
+            items = items,
+            totalAmount = items.sumOf { it.bill.totalAmount },
+            settlements = settlements,
+            transfers = transfers,
+            missingPayerCount = missingPayerCount
+        )
+    }
 }

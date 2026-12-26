@@ -19,7 +19,7 @@ class BillDbHelper(context: Context) :
 
     companion object {
         private const val DB_NAME = "my_sister_app.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         private const val TABLE_BILLS = "bills"
         private const val COL_ID = "id"
@@ -33,12 +33,18 @@ class BillDbHelper(context: Context) :
         private const val COL_IMAGES_JSON = "images_json"
         private const val COL_NOTE = "note"
         private const val COL_UPDATED_AT = "updated_at"
+        private const val COL_PAYER_PERSON_ID = "payer_person_id"
 
         private const val TABLE_LABELS = "bill_labels"
         private const val COL_LABEL_ID = "id"
         private const val COL_LABEL_NAME = "name"
         private const val COL_LABEL_SORT_ORDER = "sort_order"
         private const val COL_LABEL_CREATED_AT = "created_at"
+
+        private const val TABLE_PEOPLE = "bill_people"
+        private const val COL_PERSON_ID = "id"
+        private const val COL_PERSON_NAME = "name"
+        private const val COL_PERSON_CREATED_AT = "created_at"
 
         private val DEFAULT_LABELS = listOf(
             BillLabel(id = "lbl_an_uong", name = "Ăn uống", sortOrder = 0),
@@ -72,11 +78,13 @@ class BillDbHelper(context: Context) :
                 $COL_TAGS_JSON TEXT NOT NULL,
                 $COL_IMAGES_JSON TEXT NOT NULL,
                 $COL_NOTE TEXT NOT NULL DEFAULT '',
-                $COL_UPDATED_AT INTEGER NOT NULL
+                $COL_UPDATED_AT INTEGER NOT NULL,
+                $COL_PAYER_PERSON_ID TEXT
             )
             """.trimIndent()
         )
         createLabelsTable(db)
+        createPeopleTable(db)
         seedDefaultLabelsIfEmpty(db)
     }
 
@@ -85,6 +93,90 @@ class BillDbHelper(context: Context) :
             createLabelsTable(db)
             seedDefaultLabelsIfEmpty(db)
             migrateBillsTagsToLabelIds(db)
+        }
+        if (oldVersion < 3) {
+            createPeopleTable(db)
+            addPayerColumnIfMissing(db)
+            migrateMembersToPeople(db)
+        }
+    }
+
+    private fun createPeopleTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PEOPLE (
+                $COL_PERSON_ID TEXT PRIMARY KEY,
+                $COL_PERSON_NAME TEXT NOT NULL,
+                $COL_PERSON_CREATED_AT INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun addPayerColumnIfMissing(db: SQLiteDatabase) {
+        var hasCol = false
+        db.rawQuery("PRAGMA table_info($TABLE_BILLS)", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getString(1) == COL_PAYER_PERSON_ID) {
+                    hasCol = true
+                    break
+                }
+            }
+        }
+        if (!hasCol) {
+            db.execSQL("ALTER TABLE $TABLE_BILLS ADD COLUMN $COL_PAYER_PERSON_ID TEXT")
+        }
+    }
+
+    private fun migrateMembersToPeople(db: SQLiteDatabase) {
+        val nameToId = mutableMapOf<String, String>()
+        db.query(TABLE_PEOPLE, arrayOf(COL_PERSON_ID, COL_PERSON_NAME), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                nameToId[normalizeKey(cursor.getString(1))] = cursor.getString(0)
+            }
+        }
+
+        val updates = mutableListOf<Pair<String, String>>()
+        db.query(TABLE_BILLS, arrayOf(COL_ID, COL_MEMBERS_JSON), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val billId = cursor.getString(0)
+                val rawJson = cursor.getString(1)
+                val members = BillSplitRecord.parseMembers(rawJson)
+                var changed = false
+                val updatedMembers = members.map { m ->
+                    val trimmed = m.name.trim()
+                    if (trimmed.isEmpty() || !m.personId.isNullOrBlank()) {
+                        m
+                    } else {
+                        val key = normalizeKey(trimmed)
+                        val personId = nameToId[key] ?: run {
+                            val newId = "per_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+                            val values = ContentValues().apply {
+                                put(COL_PERSON_ID, newId)
+                                put(COL_PERSON_NAME, trimmed)
+                                put(COL_PERSON_CREATED_AT, System.currentTimeMillis())
+                            }
+                            db.insert(TABLE_PEOPLE, null, values)
+                            nameToId[key] = newId
+                            newId
+                        }
+                        changed = true
+                        m.copy(personId = personId)
+                    }
+                }
+                if (changed) {
+                    val arr = JSONArray()
+                    updatedMembers.forEach { arr.put(it.toJson()) }
+                    updates.add(billId to arr.toString())
+                }
+            }
+        }
+
+        updates.forEach { (billId, newJson) ->
+            val values = ContentValues().apply {
+                put(COL_MEMBERS_JSON, newJson)
+            }
+            db.update(TABLE_BILLS, values, "$COL_ID = ?", arrayOf(billId))
         }
     }
 
@@ -333,6 +425,77 @@ class BillDbHelper(context: Context) :
         }
     }
 
+    // --- People Store CRUD ---
+
+    fun getAllPeople(): List<BillPerson> {
+        val result = mutableListOf<BillPerson>()
+        readableDatabase.query(
+            TABLE_PEOPLE,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "$COL_PERSON_NAME COLLATE NOCASE ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    BillPerson(
+                        id = cursor.getString(cursor.getColumnIndexOrThrow(COL_PERSON_ID)),
+                        name = cursor.getString(cursor.getColumnIndexOrThrow(COL_PERSON_NAME)),
+                        createdAt = cursor.getLong(cursor.getColumnIndexOrThrow(COL_PERSON_CREATED_AT))
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun getPersonNameMap(): Map<String, String> =
+        getAllPeople().associate { it.id to it.name }
+
+    fun findPersonByName(name: String, excludeId: String? = null): BillPerson? {
+        val key = normalizeKey(name)
+        if (key.isEmpty()) return null
+        return getAllPeople().firstOrNull {
+            it.id != excludeId && normalizeKey(it.name) == key
+        }
+    }
+
+    fun ensurePerson(rawName: String): BillPerson {
+        val trimmed = rawName.trim()
+        require(trimmed.isNotEmpty()) { "Tên thành viên không được để trống" }
+        val existing = findPersonByName(trimmed)
+        if (existing != null) return existing
+
+        val person = BillPerson(
+            id = "per_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            name = trimmed,
+            createdAt = System.currentTimeMillis()
+        )
+        val values = ContentValues().apply {
+            put(COL_PERSON_ID, person.id)
+            put(COL_PERSON_NAME, person.name)
+            put(COL_PERSON_CREATED_AT, person.createdAt)
+        }
+        writableDatabase.insert(TABLE_PEOPLE, null, values)
+        return person
+    }
+
+    fun updatePersonName(personId: String, newName: String): Boolean {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return false
+        val values = ContentValues().apply {
+            put(COL_PERSON_NAME, trimmed)
+        }
+        return writableDatabase.update(
+            TABLE_PEOPLE,
+            values,
+            "$COL_PERSON_ID = ?",
+            arrayOf(personId)
+        ) > 0
+    }
+
     // --- Bill CRUD ---
 
     fun upsertBill(bill: BillSplitRecord) {
@@ -347,6 +510,11 @@ class BillDbHelper(context: Context) :
             put(COL_IMAGES_JSON, bill.imagesToJsonString())
             put(COL_NOTE, bill.note)
             put(COL_UPDATED_AT, System.currentTimeMillis())
+            if (!bill.payerPersonId.isNullOrBlank()) {
+                put(COL_PAYER_PERSON_ID, bill.payerPersonId)
+            } else {
+                putNull(COL_PAYER_PERSON_ID)
+            }
         }
         writableDatabase.insertWithOnConflict(
             TABLE_BILLS,
@@ -394,6 +562,12 @@ class BillDbHelper(context: Context) :
     }
 
     private fun cursorToBill(cursor: android.database.Cursor): BillSplitRecord {
+        val payerIdx = cursor.getColumnIndex(COL_PAYER_PERSON_ID)
+        val payerId = if (payerIdx >= 0 && !cursor.isNull(payerIdx)) {
+            cursor.getString(payerIdx).takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         return BillSplitRecord(
             id = cursor.getString(cursor.getColumnIndexOrThrow(COL_ID)),
             title = cursor.getString(cursor.getColumnIndexOrThrow(COL_TITLE)),
@@ -410,7 +584,8 @@ class BillDbHelper(context: Context) :
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_IMAGES_JSON))
             ),
             note = cursor.getString(cursor.getColumnIndexOrThrow(COL_NOTE)),
-            updatedAt = cursor.getLong(cursor.getColumnIndexOrThrow(COL_UPDATED_AT))
+            updatedAt = cursor.getLong(cursor.getColumnIndexOrThrow(COL_UPDATED_AT)),
+            payerPersonId = payerId
         )
     }
 }

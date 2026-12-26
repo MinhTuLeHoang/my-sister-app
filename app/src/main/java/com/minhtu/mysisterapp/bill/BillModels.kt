@@ -16,6 +16,12 @@ enum class SplitRule(val label: String) {
     }
 }
 
+data class BillPerson(
+    val id: String = "per_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 data class BillMember(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -26,7 +32,8 @@ data class BillMember(
     val weight: Double = 1.0,
     val note: String = "",
     // Kept only for backward compatibility when reading older saved records
-    val percent: Double = 0.0
+    val percent: Double = 0.0,
+    val personId: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -38,20 +45,27 @@ data class BillMember(
         put("weight", weight)
         put("note", note)
         put("percent", percent)
+        if (!personId.isNullOrBlank()) {
+            put("personId", personId)
+        }
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): BillMember = BillMember(
-            id = obj.optString("id", UUID.randomUUID().toString()),
-            name = obj.optString("name", ""),
-            isSponsor = obj.optBoolean("isSponsor", false),
-            sponsorAmount = obj.optLong("sponsorAmount", 0L),
-            isFixed = obj.optBoolean("isFixed", false),
-            fixedAmount = obj.optLong("fixedAmount", 0L),
-            weight = obj.optDouble("weight", 1.0).let { if (it.isNaN() || it <= 0.0) 1.0 else it },
-            note = obj.optString("note", ""),
-            percent = obj.optDouble("percent", 0.0)
-        )
+        fun fromJson(obj: JSONObject): BillMember {
+            val rawPersonId = obj.optString("personId", "").takeIf { it.isNotBlank() }
+            return BillMember(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                name = obj.optString("name", ""),
+                isSponsor = obj.optBoolean("isSponsor", false),
+                sponsorAmount = obj.optLong("sponsorAmount", 0L),
+                isFixed = obj.optBoolean("isFixed", false),
+                fixedAmount = obj.optLong("fixedAmount", 0L),
+                weight = obj.optDouble("weight", 1.0).let { if (it.isNaN() || it <= 0.0) 1.0 else it },
+                note = obj.optString("note", ""),
+                percent = obj.optDouble("percent", 0.0),
+                personId = rawPersonId
+            )
+        }
     }
 }
 
@@ -72,7 +86,8 @@ data class BillSplitRecord(
     val labelIds: List<String>,
     val imagePaths: List<String>,
     val note: String = "",
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val payerPersonId: String? = null
 ) {
     fun membersToJsonString(): String {
         val arr = JSONArray()
@@ -124,3 +139,31 @@ data class BillCalculationResult(
 ) {
     val isValid: Boolean get() = validationError == null
 }
+
+data class ConsolidatedBillItem(
+    val bill: BillSplitRecord,
+    val calc: BillCalculationResult,
+    val payerName: String?
+)
+
+data class PersonSettlement(
+    val personKey: String,
+    val name: String,
+    val totalPaid: Long,
+    val totalOwed: Long,
+    val netBalance: Long
+)
+
+data class SettlementTransfer(
+    val fromName: String,
+    val toName: String,
+    val amount: Long
+)
+
+data class ConsolidatedReportResult(
+    val items: List<ConsolidatedBillItem>,
+    val totalAmount: Long,
+    val settlements: List<PersonSettlement>,
+    val transfers: List<SettlementTransfer>,
+    val missingPayerCount: Int
+)
