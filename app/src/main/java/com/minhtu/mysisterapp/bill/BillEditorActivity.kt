@@ -161,6 +161,7 @@ class BillEditorActivity : AppCompatActivity() {
         DesignSystem.styleTonalButton(findViewById(R.id.btnAddSponsor), activeTheme)
         DesignSystem.styleTonalButton(findViewById(R.id.btnAddMember), activeTheme)
         DesignSystem.styleOutlinedButton(findViewById(R.id.btnGeneratePdf), activeTheme)
+        DesignSystem.styleAllTextInputs(findViewById(android.R.id.content), activeTheme)
     }
 
     private fun setupListeners() {
