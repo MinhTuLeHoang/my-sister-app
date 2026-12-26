@@ -606,14 +606,13 @@ class BillEditorActivity : AppCompatActivity() {
                 textSize = 14f
                 setTextColor(ContextCompat.getColor(this@BillEditorActivity, R.color.text_primary))
             }
-            val subtitleText = if (share.note.isNotBlank()) {
-                "${share.roleLabel} • ${share.note}"
-            } else {
-                share.roleLabel
-            }
+            val subtitleText = listOf(share.roleLabel, share.note)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
             val tvNote = TextView(this).apply {
                 text = subtitleText
                 textSize = 11.5f
+                visibility = if (subtitleText.isBlank()) View.GONE else View.VISIBLE
                 setTextColor(
                     ContextCompat.getColor(
                         this@BillEditorActivity,
