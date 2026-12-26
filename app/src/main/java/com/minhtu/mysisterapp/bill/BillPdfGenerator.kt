@@ -275,7 +275,7 @@ object BillPdfGenerator {
                 textAlign = Paint.Align.RIGHT
                 textSize = 12.5f
             }
-            canvas.drawText("TỔNG CỘNG ĐÃ PHÂN BỔ", colName, y + 25f, totalLabelPaint)
+            canvas.drawText("TỔNG CẦN THU", colName, y + 25f, totalLabelPaint)
             canvas.drawText(BillSplitCalculator.formatCurrency(totalSum), colAmountRight, y + 25f, totalValuePaint)
             y += 52f
 
@@ -310,7 +310,8 @@ object BillPdfGenerator {
             if (imageMetas.isNotEmpty()) {
                 val imageRows = buildImageRows(imageMetas)
                 val maxContentY = PAGE_H - 54f
-                val headingBlockH = 22f
+                val headingTopMargin = 14f
+                val headingBlockH = headingTopMargin + 22f
                 val rowGap = 12f
                 val rowSpacing = 14f
                 val cardPad = 4f
@@ -326,6 +327,8 @@ object BillPdfGenerator {
                     canvas = page.canvas
                     canvas.drawColor(Color.WHITE)
                     y = 44f
+                } else {
+                    y += headingTopMargin
                 }
 
                 canvas.drawText("Hình ảnh hóa đơn / đính kèm (${imageMetas.size})", MARGIN, y, sectionPaint)
