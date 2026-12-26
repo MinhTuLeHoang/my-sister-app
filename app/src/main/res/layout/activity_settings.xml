@@ -40,8 +40,8 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Đóng"
-            android:padding="11dp"
-            android:src="@drawable/ic_close" />
+            android:padding="10dp"
+            android:src="@drawable/ic_close_header" />
     </LinearLayout>
 
     <ScrollView
