@@ -12,7 +12,7 @@
     <!-- Cài đặt -->
     <string name="settings_title">Cài đặt</string>
     <string name="settings_app_subtitle">Ứng dụng tiện ích dành riêng cho em gái</string>
-    <string name="settings_version_format">Phiên bản %1$s (Bản dựng %2$d)</string>
+    <string name="settings_version_format">Phiên bản v%1$s</string>
     <string name="settings_update_section_title">Cập nhật ứng dụng</string>
     <string name="settings_update_idle">Nhấn nút bên dưới để kiểm tra phiên bản mới nhất trên GitHub.</string>
     <string name="settings_update_checking">Đang kiểm tra bản cập nhật…</string>

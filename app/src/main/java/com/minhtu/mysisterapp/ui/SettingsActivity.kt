@@ -67,8 +67,7 @@ class SettingsActivity : AppCompatActivity() {
         val tvCurrentVersion = findViewById<TextView>(R.id.tvCurrentVersion)
         tvCurrentVersion.text = getString(
             R.string.settings_version_format,
-            BuildConfig.VERSION_NAME,
-            BuildConfig.VERSION_CODE
+            BuildConfig.VERSION_NAME
         )
 
         tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
