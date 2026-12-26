@@ -95,15 +95,22 @@ object AppUpdateChecker {
         }
     }
 
+    fun getCachedApk(context: Context, fileName: String): File? {
+        val file = File(File(context.cacheDir, "updates"), fileName)
+        return file.takeIf { it.exists() && it.length() > 0L }
+    }
+
     fun downloadApk(
         context: Context,
         downloadUrl: String,
         fileName: String,
         onProgress: (Int) -> Unit
     ): Result<File> = runCatching {
-        cleanupOldApksSync(context)
+        cleanupOldApksSync(context, keepFileName = fileName)
         val updatesDir = File(context.cacheDir, "updates").apply { if (!exists()) mkdirs() }
         val outFile = File(updatesDir, fileName)
+        val partFile = File(updatesDir, "$fileName.part")
+        if (partFile.exists()) partFile.delete()
 
         val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -122,7 +129,7 @@ object AppUpdateChecker {
             var lastPct = -1
 
             BufferedInputStream(conn.inputStream).use { input ->
-                FileOutputStream(outFile).use { output ->
+                FileOutputStream(partFile).use { output ->
                     val buf = ByteArray(16 * 1024)
                     var n: Int
                     while (input.read(buf).also { n = it } > 0) {
@@ -138,8 +145,18 @@ object AppUpdateChecker {
                     }
                 }
             }
+
+            if (outFile.exists()) outFile.delete()
+            if (!partFile.renameTo(outFile)) {
+                partFile.copyTo(outFile, overwrite = true)
+                partFile.delete()
+            }
+
             onProgress(100)
             outFile
+        } catch (t: Throwable) {
+            runCatching { partFile.delete() }
+            throw t
         } finally {
             conn.disconnect()
         }
@@ -173,11 +190,13 @@ object AppUpdateChecker {
         return true
     }
 
-    fun cleanupOldApksSync(context: Context) {
+    fun cleanupOldApksSync(context: Context, keepFileName: String? = null) {
         val updatesDir = File(context.cacheDir, "updates")
         if (!updatesDir.exists()) return
         updatesDir.listFiles()?.forEach { file ->
-            runCatching { file.delete() }
+            if (keepFileName == null || file.name != keepFileName) {
+                runCatching { file.delete() }
+            }
         }
     }
 

@@ -29,6 +29,11 @@ import com.minhtu.mysisterapp.update.UpdateCheckResult
 
 class SettingsActivity : AppCompatActivity() {
 
+    companion object {
+        private const val STATE_PENDING_APK_PATH = "state_pending_apk_path"
+        private const val STATE_PENDING_APK_VERSION = "state_pending_apk_version"
+    }
+
     private lateinit var tvUpdateStatus: TextView
     private lateinit var progressUpdate: ProgressBar
     private lateinit var btnCheckUpdate: MaterialButton
@@ -39,11 +44,17 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var gridThemeOptions: GridLayout
     private lateinit var activeTheme: AppTheme
 
+    private var pendingInstallApkPath: String? = null
+    private var pendingInstallVersion: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         activeTheme = ThemeManager.applyStyle(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
         ThemeManager.applyWindowBackground(this, activeTheme)
+
+        pendingInstallApkPath = savedInstanceState?.getString(STATE_PENDING_APK_PATH)
+        pendingInstallVersion = savedInstanceState?.getString(STATE_PENDING_APK_VERSION)
 
         com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this)
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
@@ -82,12 +93,19 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PENDING_APK_PATH, pendingInstallApkPath)
+        outState.putString(STATE_PENDING_APK_VERSION, pendingInstallVersion)
+    }
+
     override fun onResume() {
         super.onResume()
         if (ThemeManager.getActiveTheme(this) != activeTheme) {
             recreate()
             return
         }
+        tryResumePendingInstall()
         refreshStorageStats()
     }
 
@@ -177,6 +195,10 @@ class SettingsActivity : AppCompatActivity() {
 
         Thread {
             val result = AppUpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+            val statusValue = result.getOrNull()
+            if (statusValue == UpdateCheckResult.UpToDate || statusValue == UpdateCheckResult.NoReleasesYet) {
+                AppUpdateChecker.cleanupOldApksSync(applicationContext)
+            }
 
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -192,11 +214,13 @@ class SettingsActivity : AppCompatActivity() {
 
                         UpdateCheckResult.NoReleasesYet -> {
                             tvUpdateStatus.text = getString(R.string.settings_update_no_release)
+                            refreshStorageStats()
                         }
 
                         UpdateCheckResult.UpToDate -> {
                             tvUpdateStatus.text =
                                 getString(R.string.settings_update_latest, BuildConfig.VERSION_NAME)
+                            refreshStorageStats()
                         }
                     }
                 }.onFailure { err ->
@@ -207,21 +231,35 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showUpdateDialog(release: AppReleaseInfo) {
+        val hasCached = AppUpdateChecker.getCachedApk(this, release.assetName) != null
+        val positiveLabel = if (hasCached) "Cài đặt ngay" else "Tải & cài đặt"
+        val message = if (hasCached) {
+            "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}\n" +
+                "Phiên bản mới: v${release.versionName}\n\n" +
+                "Bản cập nhật đã được tải sẵn. Bạn có muốn cài đặt ngay không?"
+        } else {
+            "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}\n" +
+                "Phiên bản mới: v${release.versionName}\n\n" +
+                "Bạn có muốn tải và cài đặt ngay không?"
+        }
         AlertDialog.Builder(this)
             .setTitle("Có bản cập nhật v${release.versionName}")
-            .setMessage(
-                "Phiên bản hiện tại: v${BuildConfig.VERSION_NAME}\n" +
-                    "Phiên bản mới: v${release.versionName}\n\n" +
-                    "Bạn có muốn tải và cài đặt ngay không?"
-            )
+            .setMessage(message)
             .setNegativeButton("Để sau", null)
-            .setPositiveButton("Tải & cài đặt") { _, _ ->
+            .setPositiveButton(positiveLabel) { _, _ ->
                 downloadAndInstall(release)
             }
             .show()
     }
 
     private fun downloadAndInstall(release: AppReleaseInfo) {
+        val cachedApk = AppUpdateChecker.getCachedApk(this, release.assetName)
+        if (cachedApk != null) {
+            progressUpdate.visibility = View.GONE
+            launchApkInstall(cachedApk, release.versionName)
+            return
+        }
+
         btnCheckUpdate.isEnabled = false
         progressUpdate.visibility = View.VISIBLE
         progressUpdate.progress = 0
@@ -247,17 +285,48 @@ class SettingsActivity : AppCompatActivity() {
 
                 result.onSuccess { apkFile ->
                     progressUpdate.visibility = View.GONE
-                    val launched = AppUpdateChecker.installApk(this, apkFile)
-                    tvUpdateStatus.text = if (launched) {
-                        "Đã mở trình cài đặt v${release.versionName}."
-                    } else {
-                        "Hãy cấp quyền cài đặt ứng dụng từ nguồn này rồi nhấn lại."
-                    }
+                    refreshStorageStats()
+                    launchApkInstall(apkFile, release.versionName)
                 }.onFailure { err ->
                     progressUpdate.visibility = View.GONE
                     tvUpdateStatus.text = "Tải cập nhật thất bại: ${err.message ?: "lỗi mạng"}"
                 }
             }
         }.start()
+    }
+
+    private fun launchApkInstall(apkFile: java.io.File, versionName: String) {
+        val launched = AppUpdateChecker.installApk(this, apkFile)
+        if (launched) {
+            pendingInstallApkPath = null
+            pendingInstallVersion = null
+            tvUpdateStatus.text = "Đã mở trình cài đặt v$versionName."
+        } else {
+            pendingInstallApkPath = apkFile.absolutePath
+            pendingInstallVersion = versionName
+            tvUpdateStatus.text =
+                "Hãy bật quyền cài đặt từ nguồn này — ứng dụng sẽ tự động cài v$versionName khi bạn quay lại."
+        }
+    }
+
+    private fun tryResumePendingInstall() {
+        val path = pendingInstallApkPath ?: return
+        val version = pendingInstallVersion ?: return
+        val apkFile = java.io.File(path)
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            pendingInstallApkPath = null
+            pendingInstallVersion = null
+            return
+        }
+        if (packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkPath = null
+            pendingInstallVersion = null
+            val launched = AppUpdateChecker.installApk(this, apkFile)
+            tvUpdateStatus.text = if (launched) {
+                "Đã mở trình cài đặt v$version."
+            } else {
+                "Không thể mở trình cài đặt v$version."
+            }
+        }
     }
 }
