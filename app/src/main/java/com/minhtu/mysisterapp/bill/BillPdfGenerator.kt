@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -298,10 +299,25 @@ object BillPdfGenerator {
                 y += 62f
             }
 
-            // Attached receipt images (placed neatly, creating a new page if needed)
-            val existingImages = bill.imagePaths.map { File(it) }.filter { it.exists() }
-            if (existingImages.isNotEmpty()) {
-                if (y + 220f > PAGE_H - 60f) {
+            // Attached receipt images arranged in a smart aspect-ratio-aware grid:
+            // - Landscape (e.g. 16:9): full-width 1 per row so text stays readable
+            // - Portrait (e.g. 9:16): 2 or 3 side-by-side per row (3→[3], 4→[2,2], 5→[3,2])
+            // - Square (e.g. 1:1): 2 side-by-side per row
+            val imageMetas = bill.imagePaths
+                .mapIndexed { idx, path -> readImageMeta(File(path), idx + 1) }
+                .filterNotNull()
+
+            if (imageMetas.isNotEmpty()) {
+                val imageRows = buildImageRows(imageMetas)
+                val maxContentY = PAGE_H - 54f
+                val headingBlockH = 22f
+                val rowGap = 12f
+                val rowSpacing = 14f
+                val cardPad = 4f
+                val captionH = 14f
+
+                val firstRowHeight = estimateRowHeight(imageRows.first(), contentWidth, rowGap, cardPad, captionH)
+                if (y + headingBlockH + firstRowHeight > maxContentY) {
                     drawFooter(canvas, pageNumber)
                     doc.finishPage(page)
                     pageNumber++
@@ -312,18 +328,22 @@ object BillPdfGenerator {
                     y = 44f
                 }
 
-                canvas.drawText("Hình ảnh hóa đơn / đính kèm (${existingImages.size})", MARGIN, y, sectionPaint)
+                canvas.drawText("Hình ảnh hóa đơn / đính kèm (${imageMetas.size})", MARGIN, y, sectionPaint)
                 y += 14f
 
-                existingImages.forEach { file ->
-                    val bitmap = decodeScaledBitmap(file, 900) ?: return@forEach
-                    val maxImgW = contentWidth
-                    val maxImgH = 300f
-                    val scale = minOf(maxImgW / bitmap.width.toFloat(), maxImgH / bitmap.height.toFloat(), 1f)
-                    val drawW = bitmap.width * scale
-                    val drawH = bitmap.height * scale
+                val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG_SOFT }
+                val captionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = COLOR_TEXT_SECONDARY
+                    textSize = 8.8f
+                    textAlign = Paint.Align.CENTER
+                }
 
-                    if (y + drawH > PAGE_H - 56f) {
+                imageRows.forEach { row ->
+                    val cellW = (contentWidth - rowGap * (row.size - 1)) / row.size
+                    val rowCardH = estimateRowImageHeight(row, cellW, cardPad) + cardPad * 2
+                    val totalRowH = rowCardH + captionH
+
+                    if (y + totalRowH > maxContentY) {
                         drawFooter(canvas, pageNumber)
                         doc.finishPage(page)
                         pageNumber++
@@ -331,15 +351,48 @@ object BillPdfGenerator {
                         page = doc.startPage(pageInfo)
                         canvas = page.canvas
                         canvas.drawColor(Color.WHITE)
-                        y = 42f
+                        y = 44f
                     }
 
-                    val left = MARGIN + (contentWidth - drawW) / 2f
-                    val dstRect = RectF(left, y, left + drawW, y + drawH)
-                    canvas.drawBitmap(bitmap, null, dstRect, null)
-                    canvas.drawRoundRect(dstRect, 6f, 6f, borderPaint)
-                    bitmap.recycle()
-                    y += drawH + 14f
+                    row.forEachIndexed { colIdx, meta ->
+                        val cellLeft = MARGIN + colIdx * (cellW + rowGap)
+                        val cardRect = RectF(cellLeft, y, cellLeft + cellW, y + rowCardH)
+                        canvas.drawRoundRect(cardRect, 10f, 10f, cardBgPaint)
+
+                        val bitmap = decodeScaledBitmap(meta.file, if (row.size == 1) 1000 else 720)
+                        if (bitmap != null) {
+                            val innerMaxW = (cellW - cardPad * 2).coerceAtLeast(1f)
+                            val innerMaxH = (rowCardH - cardPad * 2).coerceAtLeast(1f)
+                            val scale = minOf(
+                                innerMaxW / bitmap.width.toFloat(),
+                                innerMaxH / bitmap.height.toFloat()
+                            )
+                            val drawW = bitmap.width * scale
+                            val drawH = bitmap.height * scale
+                            val imgLeft = cellLeft + (cellW - drawW) / 2f
+                            val imgTop = y + (rowCardH - drawH) / 2f
+                            val dstRect = RectF(imgLeft, imgTop, imgLeft + drawW, imgTop + drawH)
+
+                            val clipPath = Path().apply {
+                                addRoundRect(dstRect, 6f, 6f, Path.Direction.CW)
+                            }
+                            canvas.save()
+                            canvas.clipPath(clipPath)
+                            canvas.drawBitmap(bitmap, null, dstRect, null)
+                            canvas.restore()
+                            bitmap.recycle()
+                        }
+
+                        canvas.drawRoundRect(cardRect, 10f, 10f, borderPaint)
+                        canvas.drawText(
+                            "Ảnh ${meta.displayNumber}",
+                            cellLeft + cellW / 2f,
+                            cardRect.bottom + 11f,
+                            captionPaint
+                        )
+                    }
+
+                    y += totalRowH + rowSpacing
                 }
             }
 
@@ -413,6 +466,96 @@ object BillPdfGenerator {
             end--
         }
         return text.substring(0, end) + "…"
+    }
+
+    private data class ImageMeta(
+        val file: File,
+        val displayNumber: Int,
+        val width: Int,
+        val height: Int
+    ) {
+        val ratio: Float get() = if (height > 0) width.toFloat() / height.toFloat() else 1f
+        val isLandscape: Boolean get() = ratio > 1.15f
+        val isPortrait: Boolean get() = ratio < 0.87f
+    }
+
+    private fun readImageMeta(file: File, displayNumber: Int): ImageMeta? {
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return ImageMeta(file, displayNumber, bounds.outWidth, bounds.outHeight)
+    }
+
+    /**
+     * Groups attached images into visually balanced rows:
+     * - Landscape (e.g. 16:9): dedicated full-width row (1 image)
+     * - Consecutive non-landscape (portrait 9:16 / square 1:1):
+     *   - 1 -> [1]
+     *   - 2 -> [2]
+     *   - 3 -> [3] (if all portrait) or [2, 1] if mixed with square
+     *   - 4 -> [2, 2]
+     *   - 5 -> [3, 2]
+     *   - 6+ -> packs into rows of 3 (portrait) or 2 (when square is present)
+     */
+    private fun buildImageRows(metas: List<ImageMeta>): List<List<ImageMeta>> {
+        val rows = mutableListOf<List<ImageMeta>>()
+        val buffer = mutableListOf<ImageMeta>()
+
+        fun flushBuffer() {
+            if (buffer.isEmpty()) return
+            val allPortrait = buffer.all { it.isPortrait }
+            var i = 0
+            while (i < buffer.size) {
+                val remaining = buffer.size - i
+                val take = when {
+                    remaining == 1 -> 1
+                    remaining == 2 -> 2
+                    remaining == 4 -> 2
+                    allPortrait && remaining >= 3 -> 3
+                    else -> 2
+                }
+                rows.add(buffer.subList(i, i + take).toList())
+                i += take
+            }
+            buffer.clear()
+        }
+
+        metas.forEach { meta ->
+            if (meta.isLandscape) {
+                flushBuffer()
+                rows.add(listOf(meta))
+            } else {
+                buffer.add(meta)
+            }
+        }
+        flushBuffer()
+        return rows
+    }
+
+    private fun estimateRowImageHeight(row: List<ImageMeta>, cellW: Float, cardPad: Float): Float {
+        val innerMaxW = (cellW - cardPad * 2).coerceAtLeast(1f)
+        val maxH = when {
+            row.size == 1 && row.first().isLandscape -> 255f
+            row.size == 1 -> 330f
+            row.size == 2 -> 300f
+            else -> 285f
+        }
+        return row.maxOf { meta ->
+            val h = innerMaxW / meta.ratio
+            h.coerceAtMost(maxH)
+        }
+    }
+
+    private fun estimateRowHeight(
+        row: List<ImageMeta>,
+        contentWidth: Float,
+        rowGap: Float,
+        cardPad: Float,
+        captionH: Float
+    ): Float {
+        val cellW = (contentWidth - rowGap * (row.size - 1)) / row.size
+        return estimateRowImageHeight(row, cellW, cardPad) + cardPad * 2 + captionH
     }
 
     private fun decodeScaledBitmap(file: File, maxDim: Int): Bitmap? = runCatching {
