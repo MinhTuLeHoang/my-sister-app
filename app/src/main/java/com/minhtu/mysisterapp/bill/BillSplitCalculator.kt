@@ -36,6 +36,11 @@ object BillSplitCalculator {
         }
     }
 
+    private fun formatWeightRole(weight: Double): String {
+        val rounded = Math.round(weight * 100.0) / 100.0
+        return if (rounded == 1.0) "" else "x${formatWeight(rounded)}"
+    }
+
     fun parseCurrency(text: String?): Long {
         if (text.isNullOrBlank()) return 0L
         val digits = text.filter { it.isDigit() }
@@ -97,7 +102,7 @@ object BillSplitCalculator {
                         m.isSponsor -> "Tài trợ"
                         m.isFixed -> "Cố định"
                         isAllWeightsEqual -> "Chia đều"
-                        else -> "Hệ số ${formatWeight(m.weight)}"
+                        else -> formatWeightRole(m.weight)
                     }
                     val amt = when {
                         m.isSponsor -> m.sponsorAmount.coerceAtLeast(0L)
@@ -123,7 +128,7 @@ object BillSplitCalculator {
                         m.isSponsor -> "Tài trợ"
                         m.isFixed -> "Cố định"
                         isAllWeightsEqual -> "Chia đều"
-                        else -> "Hệ số ${formatWeight(m.weight)}"
+                        else -> formatWeightRole(m.weight)
                     }
                     val amt = when {
                         m.isSponsor -> m.sponsorAmount.coerceAtLeast(0L)
@@ -165,7 +170,7 @@ object BillSplitCalculator {
                     val role = when {
                         m.isSponsor -> "Tài trợ"
                         m.isFixed -> "Cố định"
-                        else -> "Hệ số ${formatWeight(m.weight)}"
+                        else -> formatWeightRole(m.weight)
                     }
                     val amt = when {
                         m.isSponsor -> m.sponsorAmount.coerceAtLeast(0L)
@@ -224,7 +229,7 @@ object BillSplitCalculator {
                     val role = when {
                         remaining <= 0L -> "Đã đủ tiền"
                         isAllWeightsEqual -> "Chia đều"
-                        else -> "Hệ số ${formatWeight(m.weight)}"
+                        else -> formatWeightRole(m.weight)
                     }
                     MemberShareResult(
                         member = m,

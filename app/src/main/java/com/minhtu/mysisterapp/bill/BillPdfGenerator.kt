@@ -238,11 +238,9 @@ object BillPdfGenerator {
                     else -> COLOR_TEXT_SECONDARY
                 }
                 cellMutedPaint.color = noteColor
-                val displayNote = if (share.note.isNotBlank()) {
-                    "${share.roleLabel} • ${share.note}"
-                } else {
-                    share.roleLabel
-                }
+                val displayNote = listOf(share.roleLabel, share.note)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
                 canvas.drawText(ellipsize(displayNote, cellMutedPaint, 185f), colRule, y + 19f, cellMutedPaint)
                 cellMutedPaint.color = COLOR_TEXT_SECONDARY
 
