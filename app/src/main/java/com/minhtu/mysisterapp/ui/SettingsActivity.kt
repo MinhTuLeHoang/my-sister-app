@@ -45,7 +45,13 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_settings)
         ThemeManager.applyWindowBackground(this, activeTheme)
 
-        findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this)
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
+        }
+        findViewById<ImageButton>(R.id.btnClose).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.closeLayerToHome(this)
+        }
 
         val tvCurrentVersion = findViewById<TextView>(R.id.tvCurrentVersion)
         tvCurrentVersion.text = getString(

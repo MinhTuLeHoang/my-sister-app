@@ -164,9 +164,16 @@ class BillEditorActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this) {
+            cleanupUnsavedImagesIfNeeded()
+        }
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
             cleanupUnsavedImagesIfNeeded()
-            finish()
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
+        }
+        findViewById<ImageButton>(R.id.btnClose).setOnClickListener {
+            cleanupUnsavedImagesIfNeeded()
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.closeLayerToHome(this)
         }
 
         btnDeleteEditorBill.setOnClickListener {
@@ -695,7 +702,7 @@ class BillEditorActivity : AppCompatActivity() {
                         putExtra(PdfPreviewActivity.EXTRA_PDF_PATH, pdfFile.absolutePath)
                         putExtra(PdfPreviewActivity.EXTRA_BILL_TITLE, bill.title)
                     }
-                    startActivity(intent)
+                    com.minhtu.mysisterapp.ui.navigation.AppNavigator.pushScreen(this, intent)
                 }.onFailure { err ->
                     Toast.makeText(
                         this,
@@ -731,7 +738,7 @@ class BillEditorActivity : AppCompatActivity() {
                 BillImageStorage.deleteImageFiles(imagePaths)
                 BillImageStorage.deleteImageFiles(originalImagePaths)
                 db.deleteBill(billId)
-                finish()
+                com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
             }
             .show()
     }
