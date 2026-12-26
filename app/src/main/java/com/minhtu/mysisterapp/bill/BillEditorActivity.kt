@@ -64,17 +64,26 @@ class BillEditorActivity : AppCompatActivity() {
     private lateinit var tvValidationError: TextView
     private lateinit var llSummaryBreakdown: LinearLayout
     private lateinit var btnDeleteEditorBill: ImageButton
+    private lateinit var rowPayerPicker: View
+    private lateinit var ivPayerIcon: ImageView
+    private lateinit var tvSelectedPayer: TextView
+    private lateinit var btnClearPayer: ImageButton
+    private lateinit var llSavedPeopleSection: View
+    private lateinit var chipGroupSavedPeople: ChipGroup
 
     private var billId: String = UUID.randomUUID().toString()
     private var isEditingExisting: Boolean = false
     private var selectedDateMillis: Long = System.currentTimeMillis()
     private var currentRule: SplitRule = SplitRule.WEIGHT
     private var pendingCameraPath: String? = null
+    private var selectedPayerPersonId: String? = null
+    private var selectedPayerName: String? = null
 
     private val sponsors = mutableListOf<BillMember>()
     private val splitMembers = mutableListOf<BillMember>()
     private val selectedLabelIds = linkedSetOf<String>()
     private val allAvailableLabels = mutableListOf<BillLabel>()
+    private val savedPeople = mutableListOf<BillPerson>()
     private val imagePaths = mutableListOf<String>()
     private val newlyAddedImages = mutableSetOf<String>()
     private val originalImagePaths = mutableSetOf<String>()
@@ -121,6 +130,9 @@ class BillEditorActivity : AppCompatActivity() {
 
         allAvailableLabels.clear()
         allAvailableLabels.addAll(db.getAllLabels())
+        savedPeople.clear()
+        savedPeople.addAll(db.getAllPeople())
+        val personNameMap = savedPeople.associate { it.id to it.name }
 
         val existingId = intent.getStringExtra(EXTRA_BILL_ID)
         if (!existingId.isNullOrBlank()) {
@@ -131,8 +143,12 @@ class BillEditorActivity : AppCompatActivity() {
                 selectedDateMillis = existing.dateMillis
                 currentRule = existing.rule
                 existing.members.forEach { m ->
-                    if (m.isSponsor) sponsors.add(m) else splitMembers.add(m)
+                    val resolvedName = m.personId?.let { personNameMap[it] } ?: m.name
+                    val resolved = m.copy(name = resolvedName)
+                    if (resolved.isSponsor) sponsors.add(resolved) else splitMembers.add(resolved)
                 }
+                selectedPayerPersonId = existing.payerPersonId
+                selectedPayerName = existing.payerPersonId?.let { personNameMap[it] }
                 val validIds = allAvailableLabels.map { it.id }.toSet()
                 selectedLabelIds.addAll(existing.labelIds.filter { it in validIds })
                 imagePaths.addAll(existing.imagePaths)
@@ -155,9 +171,11 @@ class BillEditorActivity : AppCompatActivity() {
         etDate.setText(BillSplitCalculator.formatDate(selectedDateMillis))
 
         setupListeners()
+        updatePayerDisplay()
         rebuildTagChips()
         rebuildPhotos()
         rebuildSponsors()
+        rebuildSavedPeopleChips()
         rebuildMembers()
         updateCalculationPreview()
     }
@@ -179,8 +197,16 @@ class BillEditorActivity : AppCompatActivity() {
         tvValidationError = findViewById(R.id.tvValidationError)
         llSummaryBreakdown = findViewById(R.id.llSummaryBreakdown)
         btnDeleteEditorBill = findViewById(R.id.btnDeleteEditorBill)
+        rowPayerPicker = findViewById(R.id.rowPayerPicker)
+        ivPayerIcon = findViewById(R.id.ivPayerIcon)
+        tvSelectedPayer = findViewById(R.id.tvSelectedPayer)
+        btnClearPayer = findViewById(R.id.btnClearPayer)
+        llSavedPeopleSection = findViewById(R.id.llSavedPeopleSection)
+        chipGroupSavedPeople = findViewById(R.id.chipGroupSavedPeople)
 
         // Apply active theme tokens consistently via DesignSystem
+        DesignSystem.applyNestedCard(rowPayerPicker, activeTheme, cornerRadiusDp = 14f)
+        ivPayerIcon.imageTintList = android.content.res.ColorStateList.valueOf(activeTheme.primaryColor)
         DesignSystem.styleTonalButton(findViewById(R.id.btnAddTag), activeTheme)
         DesignSystem.styleTonalButton(findViewById(R.id.btnPickPhoto), activeTheme)
         DesignSystem.styleTonalButton(findViewById(R.id.btnAddSponsor), activeTheme)
@@ -207,6 +233,12 @@ class BillEditorActivity : AppCompatActivity() {
         }
 
         etDate.setOnClickListener { showDatePicker() }
+        rowPayerPicker.setOnClickListener { showPayerPickerDialog() }
+        btnClearPayer.setOnClickListener {
+            selectedPayerPersonId = null
+            selectedPayerName = null
+            updatePayerDisplay()
+        }
 
         etTotalAmount.addTextChangedListener(object : TextWatcher {
             private var formatting = false
@@ -686,7 +718,12 @@ class BillEditorActivity : AppCompatActivity() {
             applyModeVisibility(member.isFixed)
 
             etName.addTextChangedListener(SimpleWatcher { text ->
-                splitMembers[index] = splitMembers[index].copy(name = text)
+                val cur = splitMembers[index]
+                val linkedName = cur.personId?.let { id -> savedPeople.firstOrNull { it.id == id }?.name }
+                val newPersonId = if (linkedName != null &&
+                    BillSplitCalculator.normalizeSearch(linkedName) == BillSplitCalculator.normalizeSearch(text.trim())
+                ) cur.personId else null
+                splitMembers[index] = cur.copy(name = text, personId = newPersonId)
                 updateCalculationPreview()
             })
 
@@ -741,6 +778,206 @@ class BillEditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun updatePayerDisplay() {
+        val display = selectedPayerName?.takeIf { it.isNotBlank() }
+        if (display != null) {
+            tvSelectedPayer.text = display
+            tvSelectedPayer.setTextColor(activeTheme.primaryColor)
+            btnClearPayer.visibility = View.VISIBLE
+        } else {
+            tvSelectedPayer.text = "Chưa chọn"
+            tvSelectedPayer.setTextColor(ContextCompat.getColor(this, R.color.text_hint))
+            btnClearPayer.visibility = View.GONE
+        }
+    }
+
+    private fun showPayerPickerDialog() {
+        val candidateMap = linkedMapOf<String, Pair<String?, String>>()
+        // First list participants currently in this bill
+        (sponsors + splitMembers).forEach { m ->
+            val trimmed = m.name.trim()
+            if (trimmed.isNotEmpty()) {
+                val key = BillSplitCalculator.normalizeSearch(trimmed)
+                if (key !in candidateMap) {
+                    candidateMap[key] = m.personId to trimmed
+                }
+            }
+        }
+        // Then include other saved people from bill_people
+        savedPeople.forEach { p ->
+            val key = BillSplitCalculator.normalizeSearch(p.name)
+            if (key !in candidateMap) {
+                candidateMap[key] = p.id to p.name
+            }
+        }
+
+        val candidates = candidateMap.values.toList()
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padH = DesignSystem.dp(this@BillEditorActivity, 20f)
+            setPadding(padH, DesignSystem.dp(this@BillEditorActivity, 14f), padH, DesignSystem.dp(this@BillEditorActivity, 24f))
+            val topR = DesignSystem.dp(this@BillEditorActivity, 26f).toFloat()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = floatArrayOf(topR, topR, topR, topR, 0f, 0f, 0f, 0f)
+                setColor(ContextCompat.getColor(this@BillEditorActivity, R.color.surface_card))
+            }
+        }
+
+        val handle = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                DesignSystem.dp(this@BillEditorActivity, 40f),
+                DesignSystem.dp(this@BillEditorActivity, 4f)
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = DesignSystem.dp(this@BillEditorActivity, 14f)
+            }
+            background = DesignSystem.roundedBox(this@BillEditorActivity, activeTheme.borderColor, cornerRadiusDp = 99f)
+        }
+        container.addView(handle)
+
+        container.addView(TextView(this).apply {
+            text = "Chọn người đã trả trước"
+            textSize = 17.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@BillEditorActivity, R.color.text_primary))
+        })
+        container.addView(TextView(this).apply {
+            text = "Dùng để tự động cấn trừ công nợ khi xuất báo cáo tổng hợp nhiều chầu"
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@BillEditorActivity, R.color.text_secondary))
+            setPadding(0, DesignSystem.dp(this@BillEditorActivity, 4f), 0, DesignSystem.dp(this@BillEditorActivity, 12f))
+        })
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val listLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        candidates.forEach { (personId, name) ->
+            val isSelected = selectedPayerName != null &&
+                BillSplitCalculator.normalizeSearch(selectedPayerName!!) == BillSplitCalculator.normalizeSearch(name)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val lp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    DesignSystem.dp(this@BillEditorActivity, 48f)
+                ).apply {
+                    bottomMargin = DesignSystem.dp(this@BillEditorActivity, 8f)
+                }
+                layoutParams = lp
+                setPadding(DesignSystem.dp(this@BillEditorActivity, 14f), 0, DesignSystem.dp(this@BillEditorActivity, 14f), 0)
+                background = DesignSystem.roundedBox(
+                    context = this@BillEditorActivity,
+                    fillColor = if (isSelected) activeTheme.primarySoftColor else activeTheme.surfaceSoftColor,
+                    strokeColor = if (isSelected) activeTheme.primaryColor else activeTheme.borderColor,
+                    strokeWidthDp = if (isSelected) 1.4f else 1f,
+                    cornerRadiusDp = 14f
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    selectedPayerPersonId = personId
+                    selectedPayerName = name
+                    updatePayerDisplay()
+                    sheet.dismiss()
+                }
+            }
+            val tvName = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                text = name
+                textSize = 14.5f
+                setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(
+                    if (isSelected) activeTheme.primaryColor
+                    else ContextCompat.getColor(this@BillEditorActivity, R.color.text_primary)
+                )
+            }
+            row.addView(tvName)
+            if (isSelected) {
+                row.addView(TextView(this).apply {
+                    text = "Đã chọn"
+                    textSize = 12f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(activeTheme.primaryColor)
+                })
+            }
+            listLayout.addView(row)
+        }
+
+        scroll.addView(listLayout)
+        container.addView(scroll)
+
+        val btnClear = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                DesignSystem.dp(this@BillEditorActivity, 44f)
+            ).apply {
+                topMargin = DesignSystem.dp(this@BillEditorActivity, 6f)
+            }
+            text = "Bỏ chọn người trả trước"
+            isAllCaps = false
+            setOnClickListener {
+                selectedPayerPersonId = null
+                selectedPayerName = null
+                updatePayerDisplay()
+                sheet.dismiss()
+            }
+        }
+        DesignSystem.styleTonalButton(btnClear, activeTheme)
+        btnClear.cornerRadius = DesignSystem.dp(this, 14f)
+        container.addView(btnClear)
+
+        sheet.setContentView(container)
+        sheet.show()
+        sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+    }
+
+    private fun rebuildSavedPeopleChips() {
+        chipGroupSavedPeople.removeAllViews()
+        if (savedPeople.isEmpty()) {
+            llSavedPeopleSection.visibility = View.GONE
+            return
+        }
+        llSavedPeopleSection.visibility = View.VISIBLE
+        savedPeople.forEach { person ->
+            val chip = DesignSystem.createTagChip(
+                context = this,
+                label = "+ ${person.name}",
+                theme = activeTheme,
+                isChecked = false
+            ).apply {
+                isCheckable = false
+                setOnClickListener {
+                    val alreadyAdded = splitMembers.any {
+                        it.personId == person.id ||
+                            BillSplitCalculator.normalizeSearch(it.name) == BillSplitCalculator.normalizeSearch(person.name)
+                    }
+                    if (alreadyAdded) {
+                        Toast.makeText(
+                            this@BillEditorActivity,
+                            "\"${person.name}\" đã có trong danh sách chia tiền.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    splitMembers.add(BillMember(name = person.name, personId = person.id, weight = 1.0))
+                    rebuildMembers()
+                    updateCalculationPreview()
+                }
+            }
+            chipGroupSavedPeople.addView(chip)
+        }
+    }
+
     private fun buildCurrentBill(): BillSplitRecord {
         val title = etTitle.text?.toString()?.trim().orEmpty().ifBlank { "Hóa đơn chưa đặt tên" }
         val total = BillSplitCalculator.parseCurrency(etTotalAmount.text?.toString())
@@ -771,7 +1008,8 @@ class BillEditorActivity : AppCompatActivity() {
             labelIds = selectedLabelIds.toList(),
             imagePaths = imagePaths.toList(),
             note = etNote.text?.toString()?.trim().orEmpty(),
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            payerPersonId = selectedPayerPersonId
         )
     }
 
@@ -854,13 +1092,27 @@ class BillEditorActivity : AppCompatActivity() {
     }
 
     private fun saveBill(showToast: Boolean): BillSplitRecord? {
-        val bill = buildCurrentBill()
+        val rawBill = buildCurrentBill()
         val titleRaw = etTitle.text?.toString()?.trim().orEmpty()
         if (titleRaw.isBlank()) {
             etTitle.error = "Hãy nhập tên cuộc chia tiền"
             etTitle.requestFocus()
             return null
         }
+
+        // Persist members into bill_people store and attach stable personIds
+        val resolvedMembers = rawBill.members.map { member ->
+            val person = db.ensurePerson(member.name)
+            member.copy(personId = person.id, name = person.name)
+        }
+        val resolvedPayerId = selectedPayerName?.takeIf { it.isNotBlank() }?.let { payerName ->
+            db.ensurePerson(payerName).id
+        } ?: selectedPayerPersonId
+
+        val bill = rawBill.copy(
+            members = resolvedMembers,
+            payerPersonId = resolvedPayerId
+        )
 
         // Delete any originally attached images that the user removed before saving
         val removedOriginals = originalImagePaths.filter { it !in imagePaths }
@@ -869,6 +1121,17 @@ class BillEditorActivity : AppCompatActivity() {
         }
 
         db.upsertBill(bill)
+        selectedPayerPersonId = resolvedPayerId
+        sponsors.clear()
+        splitMembers.clear()
+        bill.members.forEach { m ->
+            if (m.isSponsor) sponsors.add(m) else splitMembers.add(m)
+        }
+        savedPeople.clear()
+        savedPeople.addAll(db.getAllPeople())
+        rebuildSavedPeopleChips()
+        updatePayerDisplay()
+
         isEditingExisting = true
         newlyAddedImages.clear()
         originalImagePaths.clear()
