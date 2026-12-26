@@ -42,7 +42,13 @@ class FeatureDetailActivity : AppCompatActivity() {
         val iconBgColorRes = intent.getIntExtra(EXTRA_ICON_BG_COLOR_RES, R.color.tile_rose_bg)
         val iconTintColorRes = intent.getIntExtra(EXTRA_ICON_TINT_COLOR_RES, R.color.tile_rose_fg)
 
-        findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this)
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
+        }
+        findViewById<ImageButton>(R.id.btnClose).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.closeLayerToHome(this)
+        }
         findViewById<TextView>(R.id.tvHeaderTitle).text = title
         findViewById<TextView>(R.id.tvHeroTitle).text = title
         findViewById<TextView>(R.id.tvHeroSubtitle).text = subtitle

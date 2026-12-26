@@ -54,7 +54,10 @@ class MainActivity : AppCompatActivity() {
         rvFeatures.adapter = adapter
 
         findViewById<ImageButton>(R.id.btnSettings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.openLayer(
+                this,
+                Intent(this, SettingsActivity::class.java)
+            )
         }
 
         btnClearSearch.setOnClickListener {
@@ -117,7 +120,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun openFeatureDetail(item: FeatureItem) {
         if (item.id == FeatureCatalog.ID_BILL_SPLIT) {
-            startActivity(Intent(this, BillListActivity::class.java))
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.openLayer(
+                this,
+                Intent(this, BillListActivity::class.java)
+            )
             return
         }
         val intent = Intent(this, FeatureDetailActivity::class.java).apply {
@@ -127,7 +133,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(FeatureDetailActivity.EXTRA_ICON_BG_COLOR_RES, item.iconBgColorRes)
             putExtra(FeatureDetailActivity.EXTRA_ICON_TINT_COLOR_RES, item.iconTintColorRes)
         }
-        startActivity(intent)
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.openLayer(this, intent)
     }
 
     private fun normalize(text: String): String {

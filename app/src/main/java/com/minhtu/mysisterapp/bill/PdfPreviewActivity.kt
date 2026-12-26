@@ -39,7 +39,13 @@ class PdfPreviewActivity : AppCompatActivity() {
         setContentView(R.layout.activity_pdf_preview)
         ThemeManager.applyWindowBackground(this, activeTheme)
 
-        findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this)
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
+        }
+        findViewById<ImageButton>(R.id.btnClose).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.closeLayerToHome(this)
+        }
 
         val path = intent.getStringExtra(EXTRA_PDF_PATH)
         billTitle = intent.getStringExtra(EXTRA_BILL_TITLE) ?: billTitle
@@ -47,7 +53,7 @@ class PdfPreviewActivity : AppCompatActivity() {
         val file = path?.let { File(it) }
         if (file == null || !file.exists()) {
             Toast.makeText(this, "Không tìm thấy file PDF để hiển thị.", Toast.LENGTH_LONG).show()
-            finish()
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
             return
         }
         pdfFile = file

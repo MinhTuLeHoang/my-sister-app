@@ -54,7 +54,13 @@ class BillListActivity : AppCompatActivity() {
         btnClearSearch = findViewById(R.id.btnClearBillSearch)
         chipGroupTags = findViewById(R.id.chipGroupTags)
 
-        findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.registerBackHandler(this)
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.finishBack(this)
+        }
+        findViewById<ImageButton>(R.id.btnClose).setOnClickListener {
+            com.minhtu.mysisterapp.ui.navigation.AppNavigator.closeLayerToHome(this)
+        }
 
         adapter = BillListAdapter(
             onItemClick = { bill -> openEditor(bill.id) },
@@ -160,7 +166,7 @@ class BillListActivity : AppCompatActivity() {
                 putExtra(BillEditorActivity.EXTRA_BILL_ID, billId)
             }
         }
-        startActivity(intent)
+        com.minhtu.mysisterapp.ui.navigation.AppNavigator.pushScreen(this, intent)
     }
 
     private fun confirmDelete(bill: BillSplitRecord) {
