@@ -245,6 +245,7 @@ class BillEditorActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnAddSponsor).setOnClickListener {
             sponsors.add(BillMember(name = "Người tài trợ ${sponsors.size + 1}", isSponsor = true))
             rebuildSponsors()
+            rebuildMembers()
             updateCalculationPreview()
         }
 
@@ -483,11 +484,17 @@ class BillEditorActivity : AppCompatActivity() {
         sponsors.forEachIndexed { index, sponsor ->
             val row = inflater.inflate(R.layout.item_bill_sponsor_editor, llSponsorsContainer, false)
             DesignSystem.applySponsorCard(row)
+            val tvIndex = row.findViewById<TextView>(R.id.tvSponsorIndex)
             val etName = row.findViewById<DsInputField>(R.id.etSponsorName)
             val etAmount = row.findViewById<DsInputField>(R.id.etSponsorAmount)
             val etNote = row.findViewById<DsInputField>(R.id.etSponsorNote)
             val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveSponsor)
 
+            DesignSystem.styleIndexAvatar(
+                badge = tvIndex,
+                index = index + 1,
+                bgColor = ContextCompat.getColor(this, R.color.status_warn)
+            )
             etName.applyTheme(activeTheme)
             etAmount.applyTheme(activeTheme)
             etNote.applyTheme(activeTheme)
@@ -528,6 +535,7 @@ class BillEditorActivity : AppCompatActivity() {
             btnRemove.setOnClickListener {
                 sponsors.removeAt(index)
                 rebuildSponsors()
+                rebuildMembers()
                 updateCalculationPreview()
             }
 
@@ -538,10 +546,12 @@ class BillEditorActivity : AppCompatActivity() {
     private fun rebuildMembers() {
         llMembersContainer.removeAllViews()
         val inflater = LayoutInflater.from(this)
+        val indexOffset = sponsors.size
 
         splitMembers.forEachIndexed { index, member ->
             val row = inflater.inflate(R.layout.item_bill_member_editor, llMembersContainer, false)
             DesignSystem.applyNestedCard(row, activeTheme)
+            val tvIndex = row.findViewById<TextView>(R.id.tvMemberIndex)
             val etName = row.findViewById<DsInputField>(R.id.etMemberName)
             val btnRemove = row.findViewById<ImageButton>(R.id.btnRemoveMember)
             val toggleMode = row.findViewById<DsSegmentedToggle>(R.id.toggleMemberMode)
@@ -550,6 +560,11 @@ class BillEditorActivity : AppCompatActivity() {
             val etFixedAmount = row.findViewById<DsInputField>(R.id.etFixedAmount)
             val etNote = row.findViewById<DsInputField>(R.id.etMemberNote)
 
+            DesignSystem.styleIndexAvatar(
+                badge = tvIndex,
+                index = indexOffset + index + 1,
+                bgColor = activeTheme.primaryColor
+            )
             etName.applyTheme(activeTheme)
             etWeight.applyTheme(activeTheme)
             etFixedAmount.applyTheme(activeTheme)
