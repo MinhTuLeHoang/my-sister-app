@@ -4,13 +4,22 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
+import java.util.Locale
+import java.util.UUID
+
+sealed class DeleteLabelResult {
+    data class Deleted(val affectedBills: Int) : DeleteLabelResult()
+    data object LastLabelBlocked : DeleteLabelResult()
+    data object NotFound : DeleteLabelResult()
+}
 
 class BillDbHelper(context: Context) :
     SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
     companion object {
         private const val DB_NAME = "my_sister_app.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         private const val TABLE_BILLS = "bills"
         private const val COL_ID = "id"
@@ -19,10 +28,26 @@ class BillDbHelper(context: Context) :
         private const val COL_TOTAL_AMOUNT = "total_amount"
         private const val COL_RULE = "rule"
         private const val COL_MEMBERS_JSON = "members_json"
+        // Stores JSON array of label IDs (migrated from raw tag strings in DB v2)
         private const val COL_TAGS_JSON = "tags_json"
         private const val COL_IMAGES_JSON = "images_json"
         private const val COL_NOTE = "note"
         private const val COL_UPDATED_AT = "updated_at"
+
+        private const val TABLE_LABELS = "bill_labels"
+        private const val COL_LABEL_ID = "id"
+        private const val COL_LABEL_NAME = "name"
+        private const val COL_LABEL_SORT_ORDER = "sort_order"
+        private const val COL_LABEL_CREATED_AT = "created_at"
+
+        private val DEFAULT_LABELS = listOf(
+            BillLabel(id = "lbl_an_uong", name = "Ăn uống", sortOrder = 0),
+            BillLabel(id = "lbl_cafe", name = "Cafe", sortOrder = 1),
+            BillLabel(id = "lbl_du_lich", name = "Du lịch", sortOrder = 2),
+            BillLabel(id = "lbl_mua_sam", name = "Mua sắm", sortOrder = 3),
+            BillLabel(id = "lbl_tiec", name = "Tiệc", sortOrder = 4),
+            BillLabel(id = "lbl_khac", name = "Khác", sortOrder = 5)
+        )
 
         @Volatile
         private var instance: BillDbHelper? = null
@@ -51,11 +76,264 @@ class BillDbHelper(context: Context) :
             )
             """.trimIndent()
         )
+        createLabelsTable(db)
+        seedDefaultLabelsIfEmpty(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future schema migrations go here
+        if (oldVersion < 2) {
+            createLabelsTable(db)
+            seedDefaultLabelsIfEmpty(db)
+            migrateBillsTagsToLabelIds(db)
+        }
     }
+
+    private fun createLabelsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_LABELS (
+                $COL_LABEL_ID TEXT PRIMARY KEY,
+                $COL_LABEL_NAME TEXT NOT NULL,
+                $COL_LABEL_SORT_ORDER INTEGER NOT NULL DEFAULT 0,
+                $COL_LABEL_CREATED_AT INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun seedDefaultLabelsIfEmpty(db: SQLiteDatabase) {
+        val count = db.rawQuery("SELECT COUNT(*) FROM $TABLE_LABELS", null).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+        if (count > 0) return
+
+        val now = System.currentTimeMillis()
+        DEFAULT_LABELS.forEachIndexed { idx, label ->
+            val values = ContentValues().apply {
+                put(COL_LABEL_ID, label.id)
+                put(COL_LABEL_NAME, label.name)
+                put(COL_LABEL_SORT_ORDER, label.sortOrder)
+                put(COL_LABEL_CREATED_AT, now + idx)
+            }
+            db.insertWithOnConflict(TABLE_LABELS, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
+    }
+
+    private fun migrateBillsTagsToLabelIds(db: SQLiteDatabase) {
+        val labelNameToId = mutableMapOf<String, String>()
+        var nextSortOrder = 0
+        db.query(
+            TABLE_LABELS,
+            arrayOf(COL_LABEL_ID, COL_LABEL_NAME, COL_LABEL_SORT_ORDER),
+            null,
+            null,
+            null,
+            null,
+            "$COL_LABEL_SORT_ORDER ASC, $COL_LABEL_CREATED_AT ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                val name = cursor.getString(1)
+                val order = cursor.getInt(2)
+                labelNameToId[normalizeKey(name)] = id
+                if (order >= nextSortOrder) nextSortOrder = order + 1
+            }
+        }
+
+        val updates = mutableListOf<Pair<String, String>>()
+        db.query(TABLE_BILLS, arrayOf(COL_ID, COL_TAGS_JSON), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val billId = cursor.getString(0)
+                val rawTagsJson = cursor.getString(1)
+                val rawTags = BillSplitRecord.parseStringList(rawTagsJson)
+                val mappedIds = linkedSetOf<String>()
+
+                rawTags.forEach { rawTag ->
+                    val trimmed = rawTag.trim()
+                    if (trimmed.isEmpty()) return@forEach
+                    // If a value already matches an existing label ID, keep it as-is
+                    val existingId = labelNameToId.values.firstOrNull { it == trimmed }
+                        ?: labelNameToId[normalizeKey(trimmed)]
+                    if (existingId != null) {
+                        mappedIds.add(existingId)
+                    } else {
+                        val newId = "lbl_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+                        val values = ContentValues().apply {
+                            put(COL_LABEL_ID, newId)
+                            put(COL_LABEL_NAME, trimmed)
+                            put(COL_LABEL_SORT_ORDER, nextSortOrder++)
+                            put(COL_LABEL_CREATED_AT, System.currentTimeMillis())
+                        }
+                        db.insert(TABLE_LABELS, null, values)
+                        labelNameToId[normalizeKey(trimmed)] = newId
+                        mappedIds.add(newId)
+                    }
+                }
+
+                val arr = JSONArray()
+                mappedIds.forEach { arr.put(it) }
+                val newJson = arr.toString()
+                if (newJson != rawTagsJson) {
+                    updates.add(billId to newJson)
+                }
+            }
+        }
+
+        updates.forEach { (billId, newJson) ->
+            val values = ContentValues().apply {
+                put(COL_TAGS_JSON, newJson)
+            }
+            db.update(TABLE_BILLS, values, "$COL_ID = ?", arrayOf(billId))
+        }
+    }
+
+    private fun normalizeKey(text: String): String =
+        text.trim().lowercase(Locale.getDefault())
+
+    // --- Label Store CRUD ---
+
+    fun getAllLabels(): List<BillLabel> {
+        val db = readableDatabase
+        val result = mutableListOf<BillLabel>()
+        db.query(
+            TABLE_LABELS,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "$COL_LABEL_SORT_ORDER ASC, $COL_LABEL_CREATED_AT ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    BillLabel(
+                        id = cursor.getString(cursor.getColumnIndexOrThrow(COL_LABEL_ID)),
+                        name = cursor.getString(cursor.getColumnIndexOrThrow(COL_LABEL_NAME)),
+                        sortOrder = cursor.getInt(cursor.getColumnIndexOrThrow(COL_LABEL_SORT_ORDER)),
+                        createdAt = cursor.getLong(cursor.getColumnIndexOrThrow(COL_LABEL_CREATED_AT))
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun getLabelNameMap(): Map<String, String> =
+        getAllLabels().associate { it.id to it.name }
+
+    fun getLabelCount(): Int {
+        return readableDatabase.rawQuery("SELECT COUNT(*) FROM $TABLE_LABELS", null).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+    }
+
+    fun findLabelByName(name: String, excludeId: String? = null): BillLabel? {
+        val key = normalizeKey(name)
+        if (key.isEmpty()) return null
+        return getAllLabels().firstOrNull {
+            it.id != excludeId && normalizeKey(it.name) == key
+        }
+    }
+
+    fun countBillsUsingLabel(labelId: String): Int {
+        var count = 0
+        readableDatabase.query(TABLE_BILLS, arrayOf(COL_TAGS_JSON), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val ids = BillSplitRecord.parseStringList(cursor.getString(0))
+                if (labelId in ids) count++
+            }
+        }
+        return count
+    }
+
+    fun addLabel(rawName: String): BillLabel {
+        val trimmed = rawName.trim()
+        require(trimmed.isNotEmpty()) { "Tên nhãn không được để trống" }
+
+        val existing = findLabelByName(trimmed)
+        if (existing != null) return existing
+
+        val maxOrder = readableDatabase.rawQuery(
+            "SELECT COALESCE(MAX($COL_LABEL_SORT_ORDER), -1) FROM $TABLE_LABELS",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else -1
+        }
+        val label = BillLabel(
+            id = "lbl_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            name = trimmed,
+            sortOrder = maxOrder + 1,
+            createdAt = System.currentTimeMillis()
+        )
+        val values = ContentValues().apply {
+            put(COL_LABEL_ID, label.id)
+            put(COL_LABEL_NAME, label.name)
+            put(COL_LABEL_SORT_ORDER, label.sortOrder)
+            put(COL_LABEL_CREATED_AT, label.createdAt)
+        }
+        writableDatabase.insert(TABLE_LABELS, null, values)
+        return label
+    }
+
+    fun updateLabelName(labelId: String, newName: String): Boolean {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return false
+        val values = ContentValues().apply {
+            put(COL_LABEL_NAME, trimmed)
+        }
+        return writableDatabase.update(
+            TABLE_LABELS,
+            values,
+            "$COL_LABEL_ID = ?",
+            arrayOf(labelId)
+        ) > 0
+    }
+
+    fun deleteLabelAndRemoveFromBills(labelId: String): DeleteLabelResult {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val totalLabels = db.rawQuery("SELECT COUNT(*) FROM $TABLE_LABELS", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+            if (totalLabels <= 1) {
+                return DeleteLabelResult.LastLabelBlocked
+            }
+
+            val deleted = db.delete(TABLE_LABELS, "$COL_LABEL_ID = ?", arrayOf(labelId))
+            if (deleted == 0) {
+                return DeleteLabelResult.NotFound
+            }
+
+            val updates = mutableListOf<Pair<String, String>>()
+            db.query(TABLE_BILLS, arrayOf(COL_ID, COL_TAGS_JSON), null, null, null, null, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val billId = cursor.getString(0)
+                    val ids = BillSplitRecord.parseStringList(cursor.getString(1))
+                    if (labelId in ids) {
+                        val remaining = ids.filterNot { it == labelId }
+                        val arr = JSONArray()
+                        remaining.forEach { arr.put(it) }
+                        updates.add(billId to arr.toString())
+                    }
+                }
+            }
+
+            updates.forEach { (billId, newJson) ->
+                val values = ContentValues().apply {
+                    put(COL_TAGS_JSON, newJson)
+                }
+                db.update(TABLE_BILLS, values, "$COL_ID = ?", arrayOf(billId))
+            }
+
+            db.setTransactionSuccessful()
+            return DeleteLabelResult.Deleted(affectedBills = updates.size)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // --- Bill CRUD ---
 
     fun upsertBill(bill: BillSplitRecord) {
         val values = ContentValues().apply {
@@ -65,7 +343,7 @@ class BillDbHelper(context: Context) :
             put(COL_TOTAL_AMOUNT, bill.totalAmount)
             put(COL_RULE, bill.rule.name)
             put(COL_MEMBERS_JSON, bill.membersToJsonString())
-            put(COL_TAGS_JSON, bill.tagsToJsonString())
+            put(COL_TAGS_JSON, bill.labelIdsToJsonString())
             put(COL_IMAGES_JSON, bill.imagesToJsonString())
             put(COL_NOTE, bill.note)
             put(COL_UPDATED_AT, System.currentTimeMillis())
@@ -125,7 +403,7 @@ class BillDbHelper(context: Context) :
             members = BillSplitRecord.parseMembers(
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_MEMBERS_JSON))
             ),
-            tags = BillSplitRecord.parseStringList(
+            labelIds = BillSplitRecord.parseStringList(
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_TAGS_JSON))
             ),
             imagePaths = BillSplitRecord.parseStringList(

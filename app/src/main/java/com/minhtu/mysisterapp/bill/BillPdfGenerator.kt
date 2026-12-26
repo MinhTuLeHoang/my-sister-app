@@ -41,7 +41,8 @@ object BillPdfGenerator {
     fun generate(
         context: Context,
         bill: BillSplitRecord,
-        calc: BillCalculationResult
+        calc: BillCalculationResult,
+        labelNameMap: Map<String, String> = emptyMap()
     ): Result<File> = runCatching {
         cleanupOldReports(context)
         val dir = File(context.cacheDir, DIR_NAME).apply { if (!exists()) mkdirs() }
@@ -106,7 +107,8 @@ object BillPdfGenerator {
             var y = headerRect.bottom + 18f
 
             // Tags row (if present)
-            if (bill.tags.isNotEmpty()) {
+            val displayTags = bill.labelIds.mapNotNull { labelNameMap[it] }
+            if (displayTags.isNotEmpty()) {
                 var tx = MARGIN
                 val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = COLOR_PRIMARY
@@ -116,7 +118,7 @@ object BillPdfGenerator {
                 val tagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xFFFCEBF1.toInt()
                 }
-                bill.tags.forEach { tag ->
+                displayTags.forEach { tag ->
                     val label = "#$tag"
                     val tw = tagTextPaint.measureText(label) + 18f
                     if (tx + tw > PAGE_W - MARGIN) return@forEach

@@ -45,7 +45,6 @@ class BillEditorActivity : AppCompatActivity() {
         const val EXTRA_BILL_ID = "extra_bill_id"
         private const val MAX_PICK_IMAGES = 10
         private const val STATE_PENDING_CAMERA_PATH = "state_pending_camera_path"
-        private val SUGGESTED_TAGS = listOf("Ăn uống", "Cafe", "Du lịch", "Mua sắm", "Tiệc", "Khác")
     }
 
     private lateinit var db: BillDbHelper
@@ -74,8 +73,8 @@ class BillEditorActivity : AppCompatActivity() {
 
     private val sponsors = mutableListOf<BillMember>()
     private val splitMembers = mutableListOf<BillMember>()
-    private val selectedTags = linkedSetOf<String>()
-    private val allAvailableTags = linkedSetOf<String>()
+    private val selectedLabelIds = linkedSetOf<String>()
+    private val allAvailableLabels = mutableListOf<BillLabel>()
     private val imagePaths = mutableListOf<String>()
     private val newlyAddedImages = mutableSetOf<String>()
     private val originalImagePaths = mutableSetOf<String>()
@@ -120,7 +119,8 @@ class BillEditorActivity : AppCompatActivity() {
         db = BillDbHelper.getInstance(this)
         bindViews()
 
-        allAvailableTags.addAll(SUGGESTED_TAGS)
+        allAvailableLabels.clear()
+        allAvailableLabels.addAll(db.getAllLabels())
 
         val existingId = intent.getStringExtra(EXTRA_BILL_ID)
         if (!existingId.isNullOrBlank()) {
@@ -133,8 +133,8 @@ class BillEditorActivity : AppCompatActivity() {
                 existing.members.forEach { m ->
                     if (m.isSponsor) sponsors.add(m) else splitMembers.add(m)
                 }
-                selectedTags.addAll(existing.tags)
-                allAvailableTags.addAll(existing.tags)
+                val validIds = allAvailableLabels.map { it.id }.toSet()
+                selectedLabelIds.addAll(existing.labelIds.filter { it in validIds })
                 imagePaths.addAll(existing.imagePaths)
                 originalImagePaths.addAll(existing.imagePaths)
 
@@ -227,13 +227,30 @@ class BillEditorActivity : AppCompatActivity() {
         })
 
         findViewById<MaterialButton>(R.id.btnAddTag).setOnClickListener {
-            val tag = etCustomTag.text?.toString()?.trim().orEmpty()
-            if (tag.isNotEmpty()) {
-                allAvailableTags.add(tag)
-                selectedTags.add(tag)
-                etCustomTag.setText("")
-                rebuildTagChips()
+            val rawName = etCustomTag.text?.toString()?.trim().orEmpty()
+            if (rawName.isEmpty()) {
+                Toast.makeText(this, "Hãy nhập tên nhãn trước.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+            val existing = db.findLabelByName(rawName)
+            val label = existing ?: db.addLabel(rawName)
+            if (existing != null) {
+                Toast.makeText(
+                    this,
+                    "Nhãn \"${existing.name}\" đã tồn tại — đã chọn sẵn.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Đã lưu nhãn \"${label.name}\" để dùng cho các hóa đơn sau.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            reloadLabels()
+            selectedLabelIds.add(label.id)
+            etCustomTag.setText("")
+            rebuildTagChips()
         }
 
         findViewById<MaterialButton>(R.id.btnPickPhoto).setOnClickListener {
@@ -387,16 +404,42 @@ class BillEditorActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun reloadLabels() {
+        allAvailableLabels.clear()
+        allAvailableLabels.addAll(db.getAllLabels())
+        val validIds = allAvailableLabels.map { it.id }.toSet()
+        selectedLabelIds.retainAll(validIds)
+    }
+
     private fun rebuildTagChips() {
         chipGroupTags.removeAllViews()
-        allAvailableTags.forEach { tag ->
+        allAvailableLabels.forEach { label ->
             val chip = DesignSystem.createTagChip(
                 context = this,
-                label = tag,
+                label = label.name,
                 theme = activeTheme,
-                isChecked = tag in selectedTags
+                isChecked = label.id in selectedLabelIds
             ) { checked ->
-                if (checked) selectedTags.add(tag) else selectedTags.remove(tag)
+                if (checked) selectedLabelIds.add(label.id) else selectedLabelIds.remove(label.id)
+            }.apply {
+                setOnLongClickListener {
+                    BillLabelDialogs.showEditDialog(
+                        context = this@BillEditorActivity,
+                        db = db,
+                        label = label,
+                        theme = activeTheme,
+                        onRenamed = { _, _ ->
+                            reloadLabels()
+                            rebuildTagChips()
+                        },
+                        onDeleted = { deleted, _ ->
+                            selectedLabelIds.remove(deleted.id)
+                            reloadLabels()
+                            rebuildTagChips()
+                        }
+                    )
+                    true
+                }
             }
             chipGroupTags.addView(chip)
         }
@@ -667,7 +710,7 @@ class BillEditorActivity : AppCompatActivity() {
             totalAmount = total,
             rule = currentRule,
             members = cleanedSponsors + cleanedMembers,
-            tags = selectedTags.toList(),
+            labelIds = selectedLabelIds.toList(),
             imagePaths = imagePaths.toList(),
             note = etNote.text?.toString()?.trim().orEmpty(),
             updatedAt = System.currentTimeMillis()
@@ -788,9 +831,10 @@ class BillEditorActivity : AppCompatActivity() {
             return
         }
 
+        val labelNameMap = allAvailableLabels.associate { it.id to it.name }
         Toast.makeText(this, "Đang tạo báo cáo PDF…", Toast.LENGTH_SHORT).show()
         Thread {
-            val result = BillPdfGenerator.generate(applicationContext, bill, calc)
+            val result = BillPdfGenerator.generate(applicationContext, bill, calc, labelNameMap)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { pdfFile ->

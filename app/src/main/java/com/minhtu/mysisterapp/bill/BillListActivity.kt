@@ -36,7 +36,9 @@ class BillListActivity : AppCompatActivity() {
     private lateinit var chipGroupTags: ChipGroup
 
     private var allBills: List<BillSplitRecord> = emptyList()
-    private var selectedTag: String = TAG_ALL
+    private var allLabels: List<BillLabel> = emptyList()
+    private var labelNameMap: Map<String, String> = emptyMap()
+    private var selectedLabelId: String? = null
     private lateinit var activeTheme: AppTheme
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,34 +101,58 @@ class BillListActivity : AppCompatActivity() {
     }
 
     private fun loadBills() {
+        allLabels = db.getAllLabels()
+        labelNameMap = allLabels.associate { it.id to it.name }
         allBills = db.getAllBills()
         rebuildTagChips()
         applyFilters()
     }
 
     private fun rebuildTagChips() {
-        val uniqueTags = linkedSetOf(TAG_ALL)
-        allBills.forEach { bill ->
-            bill.tags.forEach { tag ->
-                if (tag.isNotBlank()) uniqueTags.add(tag)
-            }
-        }
-
-        if (selectedTag !in uniqueTags) {
-            selectedTag = TAG_ALL
+        val currentSelected = selectedLabelId
+        if (currentSelected != null && allLabels.none { it.id == currentSelected }) {
+            selectedLabelId = null
         }
 
         chipGroupTags.setOnCheckedStateChangeListener(null)
         chipGroupTags.removeAllViews()
 
-        uniqueTags.forEach { tag ->
+        val allChip = DesignSystem.createTagChip(
+            context = this,
+            label = TAG_ALL,
+            theme = activeTheme,
+            isChecked = (selectedLabelId == null)
+        ).apply {
+            id = View.generateViewId()
+            tag = null
+        }
+        chipGroupTags.addView(allChip)
+
+        allLabels.forEach { label ->
             val chip = DesignSystem.createTagChip(
                 context = this,
-                label = tag,
+                label = label.name,
                 theme = activeTheme,
-                isChecked = (tag == selectedTag)
+                isChecked = (label.id == selectedLabelId)
             ).apply {
                 id = View.generateViewId()
+                tag = label.id
+                setOnLongClickListener {
+                    BillLabelDialogs.showEditDialog(
+                        context = this@BillListActivity,
+                        db = db,
+                        label = label,
+                        theme = activeTheme,
+                        onRenamed = { _, _ -> loadBills() },
+                        onDeleted = { deleted, _ ->
+                            if (selectedLabelId == deleted.id) {
+                                selectedLabelId = null
+                            }
+                            loadBills()
+                        }
+                    )
+                    true
+                }
             }
             chipGroupTags.addView(chip)
         }
@@ -134,27 +160,31 @@ class BillListActivity : AppCompatActivity() {
         chipGroupTags.setOnCheckedStateChangeListener { group, checkedIds ->
             val checkedId = checkedIds.firstOrNull()
             val chip = checkedId?.let { group.findViewById<Chip>(it) }
-            selectedTag = chip?.text?.toString() ?: TAG_ALL
+            selectedLabelId = chip?.tag as? String
             applyFilters()
         }
     }
 
     private fun applyFilters() {
         val normalizedQuery = BillSplitCalculator.normalizeSearch(etSearch.text?.toString().orEmpty().trim())
+        val activeFilterId = selectedLabelId
 
         val filtered = allBills.filter { bill ->
-            val matchesTag = selectedTag == TAG_ALL || bill.tags.any { it.equals(selectedTag, ignoreCase = true) }
+            val matchesTag = activeFilterId == null || activeFilterId in bill.labelIds
             if (!matchesTag) return@filter false
             if (normalizedQuery.isEmpty()) return@filter true
 
             val titleMatch = BillSplitCalculator.normalizeSearch(bill.title).contains(normalizedQuery)
             val noteMatch = BillSplitCalculator.normalizeSearch(bill.note).contains(normalizedQuery)
-            val tagMatch = bill.tags.any { BillSplitCalculator.normalizeSearch(it).contains(normalizedQuery) }
+            val tagMatch = bill.labelIds.any { id ->
+                val displayName = labelNameMap[id] ?: return@any false
+                BillSplitCalculator.normalizeSearch(displayName).contains(normalizedQuery)
+            }
             val memberMatch = bill.members.any { BillSplitCalculator.normalizeSearch(it.name).contains(normalizedQuery) }
             titleMatch || noteMatch || tagMatch || memberMatch
         }
 
-        adapter.submit(filtered)
+        adapter.submit(filtered, labelNameMap)
         tvCountBadge.text = "${filtered.size} hóa đơn"
         emptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         rvBills.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE

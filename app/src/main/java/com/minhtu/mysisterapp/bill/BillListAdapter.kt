@@ -17,9 +17,11 @@ class BillListAdapter(
 ) : RecyclerView.Adapter<BillListAdapter.BillViewHolder>() {
 
     private var items: List<BillSplitRecord> = emptyList()
+    private var labelNameMap: Map<String, String> = emptyMap()
 
-    fun submit(newItems: List<BillSplitRecord>) {
+    fun submit(newItems: List<BillSplitRecord>, newLabelNameMap: Map<String, String>) {
         items = newItems
+        labelNameMap = newLabelNameMap
         notifyDataSetChanged()
     }
 
@@ -30,7 +32,7 @@ class BillListAdapter(
     }
 
     override fun onBindViewHolder(holder: BillViewHolder, position: Int) {
-        holder.bind(items[position], onItemClick, onDeleteClick)
+        holder.bind(items[position], labelNameMap, onItemClick, onDeleteClick)
     }
 
     override fun getItemCount(): Int = items.size
@@ -47,6 +49,7 @@ class BillListAdapter(
 
         fun bind(
             bill: BillSplitRecord,
+            labelNameMap: Map<String, String>,
             onItemClick: (BillSplitRecord) -> Unit,
             onDeleteClick: (BillSplitRecord) -> Unit
         ) {
@@ -61,8 +64,9 @@ class BillListAdapter(
                 weightMembers.all { kotlin.math.abs(it.weight - firstW) < 0.001 }
             }
             tvRule.text = if (allEqual) "Chia đều" else "Theo hệ số"
-            tvTags.text = if (bill.tags.isNotEmpty()) {
-                bill.tags.joinToString(" ") { "#$it" }
+            val displayLabels = bill.labelIds.mapNotNull { labelNameMap[it] }
+            tvTags.text = if (displayLabels.isNotEmpty()) {
+                displayLabels.joinToString(" ") { "#$it" }
             } else {
                 ""
             }

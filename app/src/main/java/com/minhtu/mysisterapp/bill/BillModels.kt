@@ -55,6 +55,13 @@ data class BillMember(
     }
 }
 
+data class BillLabel(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 data class BillSplitRecord(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -62,7 +69,7 @@ data class BillSplitRecord(
     val totalAmount: Long,
     val rule: SplitRule,
     val members: List<BillMember>,
-    val tags: List<String>,
+    val labelIds: List<String>,
     val imagePaths: List<String>,
     val note: String = "",
     val updatedAt: Long = System.currentTimeMillis()
@@ -73,9 +80,9 @@ data class BillSplitRecord(
         return arr.toString()
     }
 
-    fun tagsToJsonString(): String {
+    fun labelIdsToJsonString(): String {
         val arr = JSONArray()
-        tags.forEach { arr.put(it) }
+        labelIds.forEach { arr.put(it) }
         return arr.toString()
     }
 
